@@ -255,16 +255,16 @@ func awg31Specs() []flagSpec {
 	}
 	return append(specs,
 		flagSpec{"", "disable-cookies", "", "never send cookie replies, a fingerprint under active probing"},
-		flagSpec{"", "random-trailers", "", "append random bytes to handshake packets and zeroes inside data packets"},
+		flagSpec{"", "random-trailers", "", "append random bytes to handshake packets and zeroes inside data packets, -random-trailers=false to turn off"},
 	)
 }
 
 func addAWG31Flags(fs *flag.FlagSet) {
 	for _, p := range awg31Ranges {
-		fs.StringVar(&p.value, p.flag, "", "")
+		fs.StringVar(&p.value, p.flag, p.value, "")
 	}
 	fs.BoolVar(&awgDisableCookies, "disable-cookies", false, "")
-	fs.BoolVar(&awgRandomTrailers, "random-trailers", false, "")
+	fs.BoolVar(&awgRandomTrailers, "random-trailers", awgRandomTrailers, "")
 }
 
 func addI1GenFlags(fs *flag.FlagSet, o *options) {

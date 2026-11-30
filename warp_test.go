@@ -1913,7 +1913,8 @@ func TestReadVersionCache(t *testing.T) {
 
 func TestAWG31Params(t *testing.T) {
 	orig := awg31Ranges[0].value
-	defer func() { awg31Ranges[0].value, awgDisableCookies, awgRandomTrailers = orig, false, false }()
+	origTrailers := awgRandomTrailers
+	defer func() { awg31Ranges[0].value, awgDisableCookies, awgRandomTrailers = orig, false, origTrailers }()
 	awg31Ranges[0].value, awgDisableCookies, awgRandomTrailers = "16-64", true, true
 
 	awg, err := baseUAPI(protoRun{kindAWG, protoAWG})
