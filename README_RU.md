@@ -282,7 +282,7 @@ curl -fsSL https://raw.githubusercontent.com/vernette/warpscout/master/install.s
 
 - [Как это работает](docs/ru/how-it-works.md) - фазы скана, чем регион отличается от ноды, проверка региона VPS
 - [Аккаунт WARP](docs/ru/account.md) - что делает `register`, что лежит в файле аккаунта, регистрация из заблокированной сети
-- [Обход блокировок](docs/ru/blocking.md) - маскировка AmneziaWG, `-gen-i1`, junk-пакеты, `find-junk`
+- [Обход блокировок](docs/ru/blocking.md) - маскировка AmneziaWG, `-gen-i1`, junk-пакеты, `find-junk`, [параметры AmneziaWG 3.1 (`-p awg31`)](docs/ru/blocking.md#amneziawg-31--p-awg31)
 - [MASQUE](docs/ru/masque.md) - `-p masque` и `-p masque-h2`, подбор SNI, конфиги usque
 - [Конфиги и фильтры](docs/ru/configs.md) - форматы `-conf`, DNS и MTU, `-target`, замер скорости, формат отчёта, JSON для скриптов
 - [SOCKS5-прокси](docs/ru/socks.md) - проверить конкретный эндпоинт сторонними сервисами

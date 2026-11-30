@@ -282,7 +282,7 @@ The full flag list of any command is `warpscout <command> -h`, for example `.\wa
 
 - [How it works](docs/en/how-it-works.md) - the scan phases, region versus node, checking a VPS region
 - [The WARP account](docs/en/account.md) - what `register` does, what the account file holds, registering from a blocked network
-- [Getting past blocking](docs/en/blocking.md) - AmneziaWG obfuscation, `-gen-i1`, junk packets, `find-junk`
+- [Getting past blocking](docs/en/blocking.md) - AmneziaWG obfuscation, `-gen-i1`, junk packets, `find-junk`, [AmneziaWG 3.1 parameters (`-p awg31`)](docs/en/blocking.md#amneziawg-31--p-awg31)
 - [MASQUE](docs/en/masque.md) - `-p masque` and `-p masque-h2`, picking an SNI, usque configs
 - [Configs and filters](docs/en/configs.md) - `-conf` formats, DNS and MTU, `-target`, the speed phase, the report format, JSON for scripts
 - [SOCKS5 proxy](docs/en/socks.md) - check one endpoint with third-party services
