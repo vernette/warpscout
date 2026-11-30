@@ -40,7 +40,7 @@ If no `-gen-i1` profile helped, the junk numbers have to be tuned to the network
 warpscout find-junk -gen-i1 random
 ```
 
-Always add `-gen-i1`: without it the search keeps the same first packet on every attempt, and that packet is usually what decides the outcome.
+Always add `-gen-i1`: without it the search keeps the same first packet on every attempt, and that packet is usually what decides the outcome. To tune the junk numbers with no first packet at all, pass `-i1 none`, as with `scan`.
 
 The command rescans with a fresh random set until one gets at least `-threshold` percent of the sampled endpoints working (95 by default). Then it prints a ready `warpscout scan ...` command with the working settings - copy it and run. `Ctrl+C` or `q` at any point keeps the best set found so far.
 
