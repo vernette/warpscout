@@ -180,6 +180,7 @@ var (
 	findJunkI1Group = flagGroup{"AmneziaWG init packet", []flagSpec{
 		{"", "gen-i1", "PROTO", "generate the init packet per attempt: quic, dns, sip, stun or random"},
 		{"", "i1-sni", "HOST", "host to mimic in the generated I1 (default: a random well-known host)"},
+		{"", "i1", "PKT", "custom init packet, or \"none\" to send none (default: built-in iCloud probe)"},
 	}}
 
 	plainGroup = flagGroup{"Output", []flagSpec{
@@ -325,6 +326,7 @@ func setupRegisterFlags(fs *flag.FlagSet, o *options) {
 
 func setupFindJunkFlags(fs *flag.FlagSet, o *options) {
 	addNetFlags(fs, o)
+	fs.StringVar(&awgI1, "i1", awgI1, "")
 	addI1GenFlags(fs, o)
 	intFlag(fs, &o.tunnelParallel, defaultTunnelJobs, "jt", "tunnel-jobs")
 	intFlagValidate(fs, &o.perSubnet, findJunkSample, "n", "sample", validateSample)
