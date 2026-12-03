@@ -4,7 +4,7 @@
 
 ## `ENDPOINT PING` shows `?`
 
-That column is a ping to the endpoint address, and it needs an ICMP socket the current user is allowed to open. `TUN PING` is never affected, and ranking with `-P` keeps working - the column simply shows `?`.
+That column is a ping to the endpoint address, and it needs an ICMP socket the current user is allowed to open. `TUNNEL PING` is never affected, and ranking with `-P` keeps working - the column simply shows `?`.
 
 Most systems already allow it, so check first:
 

@@ -183,27 +183,29 @@ Other formats (mihomo, usque), DNS, MTU and routing are covered in [configs and 
 
 ## Reading the table
 
-| Column          | What it means                                                                                    |
-| --------------- | -------------------------------------------------------------------------------------------------- |
-| `SEEN AS`       | The country websites will think you are in if you route traffic through this endpoint                |
-| `NODE`          | The Cloudflare edge node the tunnel landed on, as an airport code (`FRA`, `ARN`, `DME`)              |
-| `NODE LOCATION` | Where that node sits, city and country                                                               |
-| `ENDPOINT PING` | A plain ping to the endpoint address. It only tells you how far the address is                       |
-| `TUN PING`      | Latency **inside** the tunnel, to `1.1.1.1`. Appears with `-P`                                       |
-| `LOSS`          | Packet loss inside the tunnel. Appears with `-P`                                                     |
-| `SPEED`         | Download speed inside the tunnel. Appears with `-speed`                                              |
+| Column          | What it means                                                                           |
+| --------------- | --------------------------------------------------------------------------------------- |
+| `NODE`          | The Cloudflare edge node the tunnel landed on, as an airport code (`FRA`, `ARN`, `DME`) |
+| `LOCATION`      | Where that node sits, city and country                                                  |
+| `SEEN AS`       | The country websites will think you are in if you route traffic through this endpoint   |
+| `ENDPOINT PING` | A plain ping to the endpoint address. It only tells you how far the address is          |
+| `TUNNEL PING`   | Latency **inside** the tunnel, to `1.1.1.1`. Appears with `-P`                          |
+| `LOSS`          | Packet loss inside the tunnel. Appears with `-P`                                        |
+| `Mbps`          | Download speed inside the tunnel. Appears with `-speed`                                 |
 
-`SEEN AS` and `NODE LOCATION` are different things: a tunnel can go through Frankfurt and still exit as Russia. `SEEN AS` answers "which country will websites see", `NODE` answers "through which node, and which filtering, does the traffic go".
+`SEEN AS` and `LOCATION` are different things: a tunnel can go through Frankfurt and still exit as Russia. `SEEN AS` answers "which country will websites see", `NODE` answers "through which node, and which filtering, does the traffic go".
 
 One subnet can hand out several different nodes, so rows with similar addresses but different nodes are perfectly normal.
 
-Besides the on-screen table the tool writes a report file, `warpscout-report-<timestamp>.txt`, with every endpoint it found. `-no-report` turns it off.
+Above the table is a block of figures: `WORKING` - how many of the probed endpoints work, `NODES` - which nodes they landed on, `PORTS` - which ports your network lets through.
+
+The on-screen table holds working endpoints only. Besides it the tool writes a report file, `warpscout-report-<timestamp>.txt`, with every endpoint it probed, the failed ones included. `-no-report` turns it off.
 
 ## If nothing works
 
 Go down the list, running the scan again at each step.
 
-1. **A `-p wg` scan finds nothing, or every endpoint ends up in the `torn down` list.** That is expected on a filtering network. Use `-p awg`.
+1. **A `-p wg` scan finds nothing.** That is expected on a filtering network. Use `-p awg`.
 
 2. **`-p awg` finds nothing either.** Change the fake first packet the connection opens with:
 
@@ -232,7 +234,7 @@ Go down the list, running the scan again at each step.
 
 ### What `torn down` means
 
-Some endpoints land in a separate `torn down` list instead of the working ones. Those connected and passed data at first, and were then cut mid-stream - that is what DPI does to a tunnel it does not like. In everyday use it looks like a VPN that connects, works for a few seconds and hangs for good.
+Some endpoints turn out torn down. Those connected and passed data at first, and were then cut mid-stream - that is what DPI does to a tunnel it does not like. In everyday use it looks like a VPN that connects, works for a few seconds and hangs for good.
 
 Only `-P` can see this. Without it the same endpoints look perfectly fine:
 
@@ -242,7 +244,7 @@ With `-P` it turns out every one of them gets cut:
 
 ![WARPSCOUT wg scan with -tun-ping](.github/assets/warpscout-wg-torn-down.png)
 
-Torn-down endpoints are never picked by `-best` or `-conf`. They are shown so you can see how much of the pool your network kills - which is the signal to change `-gen-i1`.
+Torn-down endpoints never make it into the on-screen table, `-best` or `-conf`. You see them in the `WORKING` count (`24 / 28 probed` - four do not work) and in the report file, as a separate `torn down` list. If a sizeable part of the pool fails, that is the signal to change `-gen-i1`.
 
 ## Commands
 
@@ -267,7 +269,7 @@ Torn-down endpoints are never picked by `-best` or `-conf`. They are shown so yo
 | `-exclude-node`, `-exclude-country` | Drop them instead. Stacks with the two above                                          |
 | `-n, -sample N`         | Addresses to try per subnet (default 5)                                                           |
 | `-f, -full`             | Try every address of every subnet. Slow but thorough                                              |
-| `-speed`                | Add the `SPEED` column - a download test. Noticeably slower                                       |
+| `-speed`                | Add the `Mbps` column - a download test. Noticeably slower                                        |
 | `-6, -ipv6`             | Scan IPv6 endpoints instead of IPv4                                                               |
 | `-o FILE`, `-no-report` | Where to write the report file, or skip it entirely                                               |
 | `-emoji`                | Show country flags next to regions                                                                |

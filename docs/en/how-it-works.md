@@ -6,7 +6,7 @@
 
 **Phase 1 - which ports your network lets through.** WARP endpoints listen on several UDP ports and stay silent to everything except a valid WireGuard handshake, so a completed handshake is the only reliable reachability test. WARPSCOUT takes a few addresses and finds which ports get through. The common ones are tried first, and only if none answer does it sweep the rest.
 
-**Phase 2 - where each endpoint exits.** For every address a real tunnel is brought up and `https://speed.cloudflare.com/meta` is fetched through it. That single answer carries everything: the exit country (`SEEN AS`), the edge node (`NODE`) and where it sits (`NODE LOCATION`). The pings are measured here too, and with `-P` so are the in-tunnel latency and loss.
+**Phase 2 - where each endpoint exits.** For every address a real tunnel is brought up and `https://speed.cloudflare.com/meta` is fetched through it. That single answer carries everything: the exit country (`SEEN AS`), the edge node (`NODE`) and where it sits (`LOCATION`). The pings are measured here too, and with `-P` so are the in-tunnel latency and loss.
 
 Both phases are shown live:
 
@@ -30,9 +30,9 @@ Phase 2 walks the port list for each endpoint and keeps the first that answers, 
 
 ## `torn down` endpoints
 
-An endpoint that completed a handshake, passed data for a while and was then cut off for good lands in a separate `torn down` list instead of the working ones. That is what DPI does to a tunnel it does not like.
+An endpoint that completed a handshake, passed data for a while and was then cut off for good does not count as working: on screen it only shows in the `WORKING` count, and the report file lists it separately under `torn down`. That is what DPI does to a tunnel it does not like.
 
-This is why the check sends a burst of 10 echoes rather than two or three: a shorter burst will not see the cut. And it looks at the **tail** of consecutive lost packets, not at the loss percentage - so an endpoint dropping the odd packet stays working with its `LOSS` shown, while a dead one goes to `torn down`.
+This is why the check sends a burst of 10 echoes rather than two or three: a shorter burst will not see the cut. And it looks at the **tail** of consecutive lost packets, not at the loss percentage - so an endpoint dropping the odd packet stays working with its `LOSS` shown, while a dead one counts as torn down.
 
 It is a property of the network more than of the endpoint. Where WARP is not filtered at all, plain `-p wg` works. On a filtering network a WireGuard scan may show a couple of working subnets, each of which dies right after the first handshake - that is when you need `-p awg` and [obfuscation](blocking.md).
 

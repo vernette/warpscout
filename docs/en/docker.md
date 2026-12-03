@@ -32,7 +32,7 @@ docker run --rm -it --sysctl net.ipv4.ping_group_range="0 2147483647" \
   -v "$PWD:/data" vernette/warpscout scan -p awg
 ```
 
-`TUN PING` runs inside the tunnel and needs no privileges in any container.
+`TUNNEL PING` runs inside the tunnel and needs no privileges in any container.
 
 ## IPv6 and interface selection
 

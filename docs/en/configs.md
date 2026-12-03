@@ -87,13 +87,13 @@ IPv4 ranges wider than `/20` are rejected, and IPv4 cannot be mixed with IPv6 in
 
 ## The speed phase
 
-`-speed` adds the `SPEED` column - download speed measured inside the tunnel:
+`-speed` adds the `Mbps` column - download speed measured inside the tunnel:
 
 ```sh
 warpscout scan -p awg -P -speed
 ```
 
-It is a separate phase after the scan, and it measures one endpoint at a time - otherwise you would be measuring your own uplink divided by the number of tunnels. Exactly the endpoints that reach the output are measured: the best in each subnet for the console table, plus the best on each node for the report file. The other rows keep a `-`, and the phase costs about three seconds per endpoint.
+It is a separate phase after the scan, and it measures one endpoint at a time - otherwise you would be measuring your own uplink divided by the number of tunnels. Exactly the endpoints that reach the output are measured: the rows of the on-screen table, plus the best on each node for the report file. The figures appear right in the scan table, the other rows keep a `-`. The phase costs about three seconds per endpoint.
 
 ![WARPSCOUT speedtest phase](../../.github/assets/warpscout-speed.png)
 
@@ -109,7 +109,7 @@ That flag runs the speed phase by itself, so the scan takes as long as with `-sp
 
 ## The report file
 
-Besides the on-screen tables WARPSCOUT writes `warpscout-report-<timestamp>.txt`: a commented header, then every working endpoint, then the torn-down ones, and the best endpoint per node at the end. A flat list with no box drawing, easy to feed to `awk` and friends.
+Besides the on-screen tables WARPSCOUT writes `warpscout-report-<timestamp>.txt`: a commented header, then every working endpoint, then the torn-down ones, and the best endpoint per node at the end. A flat list with no box drawing, easy to feed to `awk` and friends. The columns are the on-screen ones, except that `LOCATION` comes last: it is the one with spaces in it.
 
 `-o FILE` changes the name, `-no-report` skips the file. `-best`, `-conf -`, `-json` and `-stream-json` suppress it on their own, and `-o` forces it back on.
 
