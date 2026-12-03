@@ -365,14 +365,14 @@ func writeConsole(w io.Writer, ph phaseResult, r *lipgloss.Renderer, ping bool) 
 	st := newConStyles(r)
 	results := ph.results
 	working := workingSorted(results)
-	if len(working) == 0 {
-		fmt.Fprintln(w, st.fail.Render("No working endpoints found."))
-		return
-	}
-
 	fmt.Fprintln(w, header(st, ph.run, ping, ""))
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, stats(st, ph, working, col3W(ping, anySpeed(results))))
+	// Torn down endpoints only show up in the WORKING count, so it stays when none work.
+	if len(working) == 0 {
+		fmt.Fprintln(w, "\n"+st.fail.Render("No working endpoints found."))
+		return
+	}
 	writePicksTable(w, st, working, ping)
 }
 
