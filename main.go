@@ -208,6 +208,11 @@ func runScanCmd(ctx context.Context, opts options) error {
 	case opts.jsonOut || opts.streamJSON:
 		outErr = writeJSONResult(os.Stdout, ph, opts.streamJSON)
 	default:
+		// The live screen clears itself onto the blank line under the account notice;
+		// plain progress lines need one of their own.
+		if usePlainOutput(opts) {
+			fmt.Fprintln(os.Stdout)
+		}
 		writeConsole(os.Stdout, ph, consoleRenderer(os.Stdout), opts.tunPingCheck)
 	}
 

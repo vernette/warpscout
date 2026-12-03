@@ -365,7 +365,6 @@ func writeConsole(w io.Writer, ph phaseResult, r *lipgloss.Renderer, ping bool) 
 	st := newConStyles(r)
 	results := ph.results
 	working := workingSorted(results)
-	fmt.Fprintln(w)
 	if len(working) == 0 {
 		fmt.Fprintln(w, st.fail.Render("No working endpoints found."))
 		return
