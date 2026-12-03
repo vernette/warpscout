@@ -4,6 +4,9 @@
 
 `-through` runs the whole scan from inside another WARP tunnel. The inner tunnel leaves Cloudflare's network where the outer one does, so `SEEN AS` shows the region of the outer endpoint's node instead of yours.
 
+> [!NOTE]
+> A foreign region cannot be had this way at the moment: the inner tunnel exits in your own region, not in the region of the outer endpoint's node, so `SEEN AS` stays yours. It does reach nodes you cannot get directly, though: in the example below the network gives only `DME` and `FRA` directly, and `ARN` through an endpoint on `FRA`.
+
 ## Building the chain
 
 1. Find an endpoint on a foreign node with a normal scan. If any node outside your own country will do:
@@ -25,7 +28,7 @@
    warpscout scan -p awg -through 188.114.97.177:2408
    ```
 
-Every endpoint of the second run exits in that node's country. The same network, scanned directly as `RU`, through an endpoint on `FRA`:
+A run from a network that scans directly as `RU`, through an endpoint on `FRA`:
 
 ![WARPSCOUT scan through another WARP tunnel](../../.github/assets/warpscout-through.png)
 
