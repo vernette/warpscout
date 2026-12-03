@@ -596,6 +596,9 @@ func writePicksTable(w io.Writer, st conStyles, working []endpointResult, ping b
 			st.title.Render(fit(exitColo(r.exit), nodeColW))+st.dim.Render(fit(exitColoLocation(r.exit), locW))+st.title.Render(exitRegion(r.exit)),
 			metricCells(st, r, ping, speed)))
 	}
+	note := sortNote(ping)
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, strings.Repeat(" ", max(0, (gridWidth(col3W(ping, speed))-len(note))/2))+st.dim.Render(note))
 }
 
 func uniqueSorted(working []endpointResult, key func(endpointResult) string) []string {
