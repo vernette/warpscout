@@ -379,27 +379,13 @@ func parseRelayURL(relayURL string) (*url.URL, error) {
 	return u, nil
 }
 
-func resolveIPv4(host string) (string, error) {
-	ips, err := net.LookupHost(host)
-	if err != nil {
-		return "", err
-	}
-	for _, ip := range ips {
-		if a, err := netip.ParseAddr(ip); err == nil && a.Is4() {
-			return ip, nil
-		}
-	}
-	return "", fmt.Errorf("no IPv4 address for %s", host)
-}
-
-func tunnelClient(tnet *netstack.Net) (*http.Client, error) {
-	// The netstack tunnel only has a v4 address (warpAddress), so the API must be
-	// dialed over IPv4 - a v6 target picked from LookupHost would blackhole.
-	ip, err := resolveIPv4(apiHost)
+// Resolved inside the tunnel: a host resolver may hand out an address (fake-IP,
+// hijacked) that only routes outside it, and the dial then hangs until the timeout.
+func tunnelClient(ctx context.Context, tnet *netstack.Net) (*http.Client, error) {
+	target, err := resolveInTunnel(ctx, tnet, net.JoinHostPort(apiHost, "443"))
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w", apiHost, err)
 	}
-	target := net.JoinHostPort(ip, "443")
 	return &http.Client{
 		Timeout: registerTimeout,
 		Transport: &http.Transport{
@@ -539,7 +525,7 @@ func registerViaTunnel(ctx context.Context, run protoRun, ips []netip.Addr, time
 		if !tunnelConnect(ctx, tn, ip, timeout) {
 			continue
 		}
-		client, err := tunnelClient(tn.stack().tnet)
+		client, err := tunnelClient(ctx, tn.stack().tnet)
 		if err != nil {
 			return account{}, err
 		}
