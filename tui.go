@@ -345,9 +345,13 @@ func (m scanModel) progressBar() string {
 	if m.kind != barVerify {
 		right = fmt.Sprintf("%d / %d", m.done, m.total) + st.faint.Render(headerDivider) + right
 	}
+	return phaseBar(st, w, left, right, m.done, m.total, m.barStyle())
+}
+
+func phaseBar(st conStyles, w int, left, right string, done, total int, fill lipgloss.Style) string {
 	gap := strings.Repeat(" ", max(1, w-lipgloss.Width(left)-lipgloss.Width(right)))
-	filled := w * m.done / m.total
-	return left + gap + right + "\n" + m.barStyle().Render(strings.Repeat("━", filled)) + st.faint.Render(strings.Repeat("━", w-filled))
+	filled := w * done / total
+	return left + gap + right + "\n" + fill.Render(strings.Repeat("━", filled)) + st.faint.Render(strings.Repeat("━", w-filled))
 }
 
 func (m scanModel) View() string {

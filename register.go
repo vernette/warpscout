@@ -15,12 +15,15 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/curve25519"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
-	"github.com/charmbracelet/bubbles/progress"
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/x/term"
 )
 
 const (
@@ -446,11 +449,9 @@ func obtainAccount(ctx context.Context, o options, ips []netip.Addr, timeout tim
 			if p.isAWG() && !o.i1Explicit {
 				label += fmt.Sprintf(" (%s)", i1NoteFor(c.chain, c.label))
 			}
-			onProbe := discoveryProgress(label, len(sampled), usePlainOutput(o))
-			a, err := registerViaTunnel(ctx, p, sampled, timeout, onProbe, existing)
-			if onProbe != nil {
-				fmt.Fprintln(os.Stderr)
-			}
+			bar := discoveryProgress(label, len(sampled), usePlainOutput(o))
+			a, err := registerViaTunnel(ctx, p, sampled, timeout, bar, existing)
+			bar.stop()
 			if err == nil {
 				reportRegI1(origI1)
 				return a, nil
@@ -488,25 +489,77 @@ func reportRegI1(origI1 string) {
 	fmt.Fprintln(os.Stderr, errPal.dim(fmt.Sprintf("  reuse it later with: -i1 %q", awgI1)))
 }
 
-const discoveryBarWidth = 28
+const discoveryBarDelay = time.Second
+
+type discoveryBar struct {
+	probed atomic.Int64
+	halt   chan struct{}
+	once   sync.Once
+	exited sync.WaitGroup
+}
 
 // A redrawing bar needs a terminal, so plain mode prints one static line and
-// returns no callback.
-func discoveryProgress(what string, total int, plain bool) func(probed int) {
-	label := fmt.Sprintf("probing %s endpoints", what)
+// returns a nil bar, whose methods do nothing.
+func discoveryProgress(what string, total int, plain bool) *discoveryBar {
+	label := fmt.Sprintf("Probing %s endpoints", what)
 	if plain {
 		fmt.Fprintf(os.Stderr, "  %s...\n", label)
 		return nil
 	}
-	bar := progress.New(progress.WithDefaultGradient(), progress.WithWidth(discoveryBarWidth))
-	return func(probed int) {
-		fmt.Fprintf(os.Stderr, "\r\033[K  %s %s", label, bar.ViewAs(float64(probed)/float64(total)))
+	st := newConStyles(consoleRenderer(os.Stderr))
+	w := gridWidth(col3W(false, false))
+	if tw, _, err := term.GetSize(os.Stderr.Fd()); err == nil && tw > 0 {
+		w = min(w, tw)
 	}
+	b := &discoveryBar{halt: make(chan struct{})}
+	b.exited.Add(1)
+	go func() {
+		defer b.exited.Done()
+		spin := spinner.MiniDot
+		tick := time.NewTicker(spin.FPS)
+		defer tick.Stop()
+		start := time.Now()
+		// A tunnel that comes up on the first address would only flash the bar.
+		select {
+		case <-b.halt:
+			return
+		case <-time.After(discoveryBarDelay):
+		}
+		for frame := 0; ; frame++ {
+			probed := int(b.probed.Load())
+			left := st.violet.Render(spin.Frames[frame%len(spin.Frames)]) + " " + st.title.Render(label)
+			right := fmt.Sprintf("%d / %d", probed, total) + st.faint.Render(headerDivider) + st.dim.Render(time.Since(start).Truncate(time.Second).String())
+			bar := phaseBar(st, w, left, right, probed, total, st.violet)
+			// Redrawn in place: each line cleared, the cursor parked back on the first.
+			fmt.Fprint(os.Stderr, "\r\033[K"+strings.Replace(bar, "\n", "\n\033[K", 1)+"\033[1A\r")
+			select {
+			case <-b.halt:
+				fmt.Fprint(os.Stderr, "\033[J")
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return b
+}
+
+func (b *discoveryBar) set(probed int) {
+	if b != nil {
+		b.probed.Store(int64(probed))
+	}
+}
+
+func (b *discoveryBar) stop() {
+	if b == nil {
+		return
+	}
+	b.once.Do(func() { close(b.halt) })
+	b.exited.Wait()
 }
 
 // The handshake is the only reachability test that survives the DPI which
 // forced the tunnel fallback in the first place.
-func registerViaTunnel(ctx context.Context, run protoRun, ips []netip.Addr, timeout time.Duration, onProbe func(probed int), existing account) (account, error) {
+func registerViaTunnel(ctx context.Context, run protoRun, ips []netip.Addr, timeout time.Duration, bar *discoveryBar, existing account) (account, error) {
 	tn, err := newTunnel(run)
 	if err != nil {
 		return account{}, err
@@ -519,12 +572,12 @@ func registerViaTunnel(ctx context.Context, run protoRun, ips []netip.Addr, time
 		if ctx.Err() != nil {
 			break
 		}
-		if onProbe != nil {
-			onProbe(i + 1)
-		}
+		bar.set(i + 1)
 		if !tunnelConnect(ctx, tn, ip, timeout) {
 			continue
 		}
+		bar.stop()
+		fmt.Fprintln(os.Stderr, errPal.dim(fmt.Sprintf("  tunnel up via %s, registering...", ip)))
 		client, err := tunnelClient(ctx, tn.stack().tnet)
 		if err != nil {
 			return account{}, err
