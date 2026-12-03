@@ -193,8 +193,7 @@ func runScanCmd(ctx context.Context, opts options) error {
 		if !opts.speed {
 			fmt.Fprintln(os.Stderr, errPal.dim("\n-best-by speed ranks by throughput, so the speedtest phase runs even without -speed"))
 		}
-		runWithUI(opts, cancel, ph.run, "", "q to skip the rest", func(emit emitter) {
-			emit(portsMsg{ports: ph.ports, set: ph.portsSet})
+		runWithUI(opts, cancel, ph.run, "", "q to skip the rest", &ph, func(emit emitter) {
 			measureSpeed(ctx, ph, time.Duration(opts.timeoutSec)*time.Second, emit)
 		})
 	}
@@ -273,6 +272,7 @@ func measureSpeed(ctx context.Context, ph phaseResult, timeout time.Duration, em
 		if ctx.Err() != nil {
 			break
 		}
+		emit(speedMsg{endpoint: p.endpoint, measuring: true})
 		speeds[p.endpoint] = endpointSpeed(ctx, tn, p.endpoint, timeout)
 		emit(speedMsg{endpoint: p.endpoint, mbps: speeds[p.endpoint]})
 		emit(probedMsg{})
@@ -447,7 +447,7 @@ func printBest(w io.Writer, ph phaseResult) error {
 func runScanUI(ctx context.Context, cancel context.CancelFunc, opts options, run protoRun, ips []netip.Addr, timeout time.Duration, note, quitHint string) (phaseResult, error) {
 	var ph phaseResult
 	var scanErr error
-	if err := runWithUI(opts, cancel, run, note, quitHint, func(emit emitter) {
+	if err := runWithUI(opts, cancel, run, note, quitHint, nil, func(emit emitter) {
 		ph, scanErr = runScan(ctx, opts, run, ips, timeout, emit)
 	}); err != nil {
 		return phaseResult{}, err
@@ -455,7 +455,7 @@ func runScanUI(ctx context.Context, cancel context.CancelFunc, opts options, run
 	return ph, scanErr
 }
 
-func runWithUI(opts options, cancel context.CancelFunc, run protoRun, note, quitHint string, work func(emitter)) error {
+func runWithUI(opts options, cancel context.CancelFunc, run protoRun, note, quitHint string, seed *phaseResult, work func(emitter)) error {
 	if opts.streamJSON {
 		work(newJSONStreamEmitter(os.Stdout).emit)
 		return nil
@@ -467,7 +467,11 @@ func runWithUI(opts options, cancel context.CancelFunc, run protoRun, note, quit
 
 	speed := (opts.speed || opts.bestBy == bestKeySpeed) && showsSpeed(opts)
 	m := newScanModel(cancel, run, opts.tunPingCheck, speed, note)
-	m.dropLists = tablesFollow(opts)
+	// a speedtest pass redraws the whole screen, so the scan's must not stay behind it
+	m.dropLists = tablesFollow(opts) || speed
+	if seed != nil {
+		m = m.seeded(*seed)
+	}
 	if quitHint != "" {
 		m.quitHint = quitHint
 	}

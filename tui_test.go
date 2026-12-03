@@ -193,3 +193,23 @@ func TestScanModelNodes(t *testing.T) {
 		}
 	}
 }
+
+func TestScanModelSpeedInPlace(t *testing.T) {
+	ph := phaseResult{results: []endpointResult{
+		{endpoint: "a:2408", ok: true, durable: true, epPing: 10 * time.Millisecond, exit: metaResult{loc: "DE", colo: "FRA"}},
+		{endpoint: "b:2408", ok: true, durable: true, epPing: 20 * time.Millisecond, exit: metaResult{loc: "SE", colo: "ARN"}},
+		{endpoint: "c:2408"},
+	}}
+	var m tea.Model = newScanModel(nil, protoRun{}, false, true, "").seeded(ph)
+	m, _ = m.Update(barBeginMsg{total: 2, kind: barSpeed})
+	m, _ = m.Update(speedMsg{endpoint: "b:2408", measuring: true})
+	if sm := m.(scanModel); sm.measuring != "b:2408" || len(sm.feed) != 2 || sm.verified != 3 {
+		t.Fatalf("measuring = %q, feed = %d, verified = %d; want b:2408, 2, 3", sm.measuring, len(sm.feed), sm.verified)
+	}
+	m, _ = m.Update(speedMsg{endpoint: "b:2408", mbps: 90})
+
+	sm := m.(scanModel)
+	if sm.measuring != "" || sm.feed[1].speed != 90 || sm.feed[0].endpoint != "a:2408" {
+		t.Errorf("feed = %+v, want b:2408 filled in place at 90 and a:2408 still first", sm.feed)
+	}
+}

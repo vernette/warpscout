@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,8 +39,9 @@ type (
 		torn       bool
 	}
 	speedMsg struct {
-		endpoint string
-		mbps     float64
+		endpoint  string
+		mbps      float64
+		measuring bool
 	}
 	barEndMsg struct{ label, summary string }
 	doneMsg   struct{}
@@ -103,6 +105,9 @@ func plainEmit(msg tea.Msg) {
 			fmt.Fprintf(plainOut, "  node: %s %s (%s)\n", m.exit, m.colo, m.result.endpoint)
 		}
 	case speedMsg:
+		if m.measuring {
+			return
+		}
 		fmt.Fprintf(plainOut, "  %-22s %s\n", m.endpoint, speedStr(m.mbps))
 	case barEndMsg:
 		fmt.Fprintf(plainOut, "%s: %s\n", m.label, m.summary)
@@ -148,7 +153,8 @@ type scanModel struct {
 	portsSet string
 	feed     []endpointResult
 	nodes    []nodeStat
-	speeds   []speedMsg
+	// the endpoint the speedtest phase is downloading through right now
+	measuring string
 
 	feedFull  bool
 	nodesAll  bool
@@ -230,7 +236,14 @@ func (m scanModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case speedMsg:
-		m.speeds = insertSorted(m.speeds, msg, func(a, b speedMsg) bool { return a.mbps > b.mbps })
+		m.measuring = ""
+		if msg.measuring {
+			m.measuring = msg.endpoint
+			return m, nil
+		}
+		if i := slices.IndexFunc(m.feed, func(r endpointResult) bool { return r.endpoint == msg.endpoint }); i >= 0 {
+			m.feed[i].speed = msg.mbps
+		}
 		return m, nil
 
 	case barEndMsg:
@@ -247,6 +260,16 @@ func (m scanModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	return m, nil
+}
+
+// The speedtest pass picks up the finished scan, so its screen continues the scan's.
+func (m scanModel) seeded(ph phaseResult) scanModel {
+	m.verified, m.ports, m.portsSet = len(ph.results), ph.ports, ph.portsSet
+	m.feed = workingSorted(ph.results)
+	for _, r := range m.feed {
+		m.nodes = countNode(m.nodes, foundMsg{exit: exitRegion(r.exit), colo: exitColo(r.exit), result: r})
+	}
+	return m
 }
 
 func insertSorted[T any](list []T, v T, less func(a, b T) bool) []T {
@@ -345,12 +368,9 @@ func (m scanModel) View() string {
 		b.WriteString(m.progressBar() + "\n")
 	}
 	rows := m.listRows(strings.Count(b.String(), "\n"))
-	switch {
-	case len(m.speeds) > 0:
-		b.WriteString("\n" + m.renderSpeeds(rows))
-	case m.nodesAll:
+	if m.nodesAll {
 		b.WriteString("\n" + m.renderNodes(rows))
-	default:
+	} else {
 		b.WriteString("\n" + m.renderFeed(rows))
 	}
 	if !m.finished {
@@ -404,33 +424,11 @@ func (m scanModel) listRows(used int) int {
 
 func pad(s string, n int) string { return fmt.Sprintf("%-*s", n, s) }
 
-func (m scanModel) renderSpeeds(limit int) string {
-	st := m.st
-	rows, extra := capped(m.speeds, limit)
-	var b strings.Builder
-	b.WriteString(st.dim.Render(pad("ENDPOINT", 22)+" SPEED") + "\n")
-	for _, r := range rows {
-		style := st.accent
-		if r.mbps <= 0 {
-			style = st.warn
-		}
-		b.WriteString(st.title.Render(pad(r.endpoint, 22)) + " " + style.Render(speedStr(r.mbps)) + "\n")
-	}
-	writeFeedRest(&b, st, extra)
-	return b.String()
-}
-
 func capped[T any](rows []T, n int) ([]T, int) {
 	if len(rows) <= n {
 		return rows, 0
 	}
 	return rows[:n], len(rows) - n
-}
-
-func writeFeedRest(b *strings.Builder, st conStyles, extra int) {
-	if extra > 0 {
-		b.WriteString(st.dim.Render(fmt.Sprintf("… +%d more", extra)) + "\n")
-	}
 }
 
 func (m scanModel) moreLine(extra int, keyHint string) string {
@@ -475,6 +473,10 @@ func (m scanModel) renderFeed(limit int) string {
 	}
 	rows, extra := capped(m.feed, limit)
 	for i, r := range rows {
+		if r.endpoint == m.measuring {
+			b.WriteString(fit(pickRow(st, r, locW, i == 0, m.ping, false), gridWidth(m.gridW3())-speedColW) + m.spin.View() + "\n")
+			continue
+		}
 		b.WriteString(pickRow(st, r, locW, i == 0, m.ping, m.speed) + "\n")
 	}
 	keyHint := "f to show all"
