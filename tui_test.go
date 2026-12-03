@@ -18,10 +18,10 @@ func TestScanModelFeed(t *testing.T) {
 	step := func(msg tea.Msg) { m, _ = m.Update(msg) }
 
 	step(barBeginMsg{label: "Phase 2", total: 3})
-	step(foundMsg{endpoint: "a:2408", epPing: 50 * time.Millisecond})
-	step(foundMsg{endpoint: "b:2408", epPing: 20 * time.Millisecond})
-	step(foundMsg{endpoint: "c:2408", epPing: 0})
-	step(foundMsg{endpoint: "d:2408", epPing: 20 * time.Millisecond})
+	step(foundMsg{result: endpointResult{endpoint: "a:2408", epPing: 50 * time.Millisecond}})
+	step(foundMsg{result: endpointResult{endpoint: "b:2408", epPing: 20 * time.Millisecond}})
+	step(foundMsg{result: endpointResult{endpoint: "c:2408", epPing: 0}})
+	step(foundMsg{result: endpointResult{endpoint: "d:2408", epPing: 20 * time.Millisecond}})
 	step(probedMsg{})
 	step(probedMsg{})
 	step(probedMsg{})
@@ -53,12 +53,8 @@ func TestScanModelFitsWindow(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 26})
 	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 200})
 	for i := 0; i < 200; i++ {
-		m, _ = m.Update(foundMsg{
-			endpoint: fmt.Sprintf("1.2.3.%d:2408", i),
-			epPing:   time.Duration(i) * time.Millisecond,
-			exit:     fmt.Sprintf("C%d", i%9),
-			colo:     fmt.Sprintf("N%d", i%9),
-		})
+		ep, exit, colo := fmt.Sprintf("1.2.3.%d:2408", i), fmt.Sprintf("C%d", i%9), fmt.Sprintf("N%d", i%9)
+		m, _ = m.Update(foundMsg{exit: exit, colo: colo, result: endpointResult{endpoint: ep, epPing: time.Duration(i) * time.Millisecond, exit: metaResult{loc: exit, colo: colo}}})
 	}
 
 	lines := strings.Count(m.(scanModel).View(), "\n")
@@ -77,16 +73,11 @@ func TestScanModelFitsWindow(t *testing.T) {
 
 func TestScanModelExpandFeed(t *testing.T) {
 	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 29})
 	m, _ = m.Update(stepMsg{done: true, label: "Phase 1", summary: "2408"})
 	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 200})
 	for i := 0; i < 60; i++ {
-		m, _ = m.Update(foundMsg{
-			endpoint: fmt.Sprintf("1.2.3.%d:2408", i),
-			epPing:   time.Duration(i) * time.Millisecond,
-			exit:     "DE",
-			colo:     "FRA",
-		})
+		m, _ = m.Update(foundMsg{exit: "DE", colo: "FRA", result: endpointResult{endpoint: fmt.Sprintf("1.2.3.%d:2408", i), epPing: time.Duration(i) * time.Millisecond, exit: metaResult{loc: "DE", colo: "FRA"}}})
 	}
 
 	before := strings.Count(m.(scanModel).View(), "\n")
@@ -99,7 +90,7 @@ func TestScanModelExpandFeed(t *testing.T) {
 	if rows := strings.Count(v, ":2408"); rows <= 9 {
 		t.Errorf("feed = %d rows after f, want more than the 9 it had", rows)
 	}
-	if lines := strings.Count(v, "\n"); lines > 30 || lines != before {
+	if lines := strings.Count(v, "\n"); lines > 29 || lines != before {
 		t.Errorf("view = %d lines after f, want %d (window height)", lines, before)
 	}
 }
@@ -109,7 +100,7 @@ func TestScanModelDropsFeedOnDone(t *testing.T) {
 	sm.dropLists = true
 	var m tea.Model = sm
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
-	m, _ = m.Update(foundMsg{endpoint: "1.2.3.4:2408", exit: "DE", colo: "FRA"})
+	m, _ = m.Update(foundMsg{exit: "DE", colo: "FRA", result: endpointResult{endpoint: "1.2.3.4:2408", exit: metaResult{loc: "DE", colo: "FRA"}}})
 	m, _ = m.Update(barEndMsg{label: "Phase 2", summary: "done"})
 	m, _ = m.Update(doneMsg{})
 
@@ -123,16 +114,22 @@ func TestScanModelDropsFeedOnDone(t *testing.T) {
 	}
 }
 
-func TestScanModelCounts(t *testing.T) {
+func TestScanModelHidesTorn(t *testing.T) {
 	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 10})
-	m, _ = m.Update(foundMsg{endpoint: "a:2408", exit: "DE", colo: "FRA"})
-	m, _ = m.Update(foundMsg{endpoint: "b:2408", exit: "RU", colo: "DME"})
-	m, _ = m.Update(foundMsg{endpoint: "c:2408", exit: "NL", colo: "AMS", torn: true})
+	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 10, kind: barVerify})
+	m, _ = m.Update(foundMsg{exit: "DE", colo: "FRA", result: endpointResult{endpoint: "a:2408", exit: metaResult{loc: "DE", colo: "FRA"}}})
+	m, _ = m.Update(foundMsg{exit: "NL", colo: "AMS", torn: true, result: endpointResult{endpoint: "c:2408", exit: metaResult{loc: "NL", colo: "AMS"}}})
 
-	if got := m.(scanModel).counts(); got != "   working 2 · torn 1 · nodes 2" {
-		t.Errorf("counts() = %q", got)
+	v := m.(scanModel).View()
+	if !strings.Contains(v, "a:2408") || strings.Contains(v, "c:2408") {
+		t.Errorf("view = %q, want the working endpoint and not the torn one", v)
+	}
+
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	v = m.(scanModel).View()
+	if !strings.Contains(v, "DE › FRA") || strings.Contains(v, "a:2408") {
+		t.Errorf("view = %q, want n to swap the feed for the node pairs", v)
 	}
 }
 
@@ -179,11 +176,11 @@ func TestScanModelNodes(t *testing.T) {
 
 	step := func(msg tea.Msg) { m, _ = m.Update(msg) }
 
-	step(foundMsg{endpoint: "a:2408", exit: "DE", colo: "FRA"})
-	step(foundMsg{endpoint: "b:2408", exit: "RU", colo: "DME"})
-	step(foundMsg{endpoint: "c:2408", exit: "RU", colo: "DME"})
-	step(foundMsg{endpoint: "d:2408", exit: "NL", colo: "AMS", torn: true})
-	step(foundMsg{endpoint: "e:2408"})
+	step(foundMsg{exit: "DE", colo: "FRA", result: endpointResult{endpoint: "a:2408", exit: metaResult{loc: "DE", colo: "FRA"}}})
+	step(foundMsg{exit: "RU", colo: "DME", result: endpointResult{endpoint: "b:2408", exit: metaResult{loc: "RU", colo: "DME"}}})
+	step(foundMsg{exit: "RU", colo: "DME", result: endpointResult{endpoint: "c:2408", exit: metaResult{loc: "RU", colo: "DME"}}})
+	step(foundMsg{exit: "NL", colo: "AMS", torn: true, result: endpointResult{endpoint: "d:2408", exit: metaResult{loc: "NL", colo: "AMS"}}})
+	step(foundMsg{result: endpointResult{endpoint: "e:2408"}})
 
 	nodes := m.(scanModel).nodes
 	want := []nodeStat{{"RU", "DME", 2}, {"DE", "FRA", 1}}

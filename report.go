@@ -595,6 +595,25 @@ func metricCells(st conStyles, r endpointResult, ping, speed bool) string {
 	return m
 }
 
+func picksHead(st conStyles, locW int, ping, speed bool) string {
+	return gridRow(st.dim.Render("ENDPOINT"),
+		st.dim.Render(fit("NODE", nodeColW)+fit("LOCATION", locW)+"SEEN AS"),
+		st.dim.Render(metricHeads(ping, speed))) + "\n" +
+		st.faint.Render(strings.Repeat("─", gridWidth(col3W(ping, speed))))
+}
+
+func pickRow(st conStyles, r endpointResult, locW int, best, ping, speed bool) string {
+	addr := st.title
+	if best {
+		addr = st.accent.Bold(true)
+	}
+	node := st.faint.Render("-")
+	if r.exit != (metaResult{}) {
+		node = st.title.Render(fit(exitColo(r.exit), nodeColW)) + st.dim.Render(fit(exitColoLocation(r.exit), locW)) + st.title.Render(exitRegion(r.exit))
+	}
+	return gridRow(addr.Render(r.endpoint), node, metricCells(st, r, ping, speed))
+}
+
 func writePicksTable(w io.Writer, st conStyles, working []endpointResult, ping bool) {
 	speed := anySpeed(working)
 	picks := consolePicks(working)
@@ -604,22 +623,16 @@ func writePicksTable(w io.Writer, st conStyles, working []endpointResult, ping b
 	}
 	locW += colGap
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, gridRow(st.dim.Render("ENDPOINT"),
-		st.dim.Render(fit("NODE", nodeColW)+fit("LOCATION", locW)+"SEEN AS"),
-		st.dim.Render(metricHeads(ping, speed))))
-	fmt.Fprintln(w, st.faint.Render(strings.Repeat("─", gridWidth(col3W(ping, speed)))))
+	fmt.Fprintln(w, picksHead(st, locW, ping, speed))
 	for i, r := range picks {
-		addr := st.title
-		if i == 0 {
-			addr = st.accent.Bold(true)
-		}
-		fmt.Fprintln(w, gridRow(addr.Render(r.endpoint),
-			st.title.Render(fit(exitColo(r.exit), nodeColW))+st.dim.Render(fit(exitColoLocation(r.exit), locW))+st.title.Render(exitRegion(r.exit)),
-			metricCells(st, r, ping, speed)))
+		fmt.Fprintln(w, pickRow(st, r, locW, i == 0, ping, speed))
 	}
-	note := sortNote(ping)
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, strings.Repeat(" ", max(0, (gridWidth(col3W(ping, speed))-len(note))/2))+st.dim.Render(note))
+	fmt.Fprintln(w, centered(st.dim.Render(sortNote(ping)), gridWidth(col3W(ping, speed))))
+}
+
+func centered(s string, w int) string {
+	return strings.Repeat(" ", max(0, (w-lipgloss.Width(s))/2)) + s
 }
 
 func uniqueSorted(working []endpointResult, key func(endpointResult) string) []string {

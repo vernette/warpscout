@@ -33,15 +33,9 @@ type (
 	}
 	probedMsg struct{}
 	foundMsg  struct {
-		endpoint string
-		epPing   time.Duration
-		tunPing  time.Duration
-		loss     float32
-		measured bool
-		exit     string
-		colo     string
-		result   endpointResult
-		torn     bool
+		exit, colo string
+		result     endpointResult
+		torn       bool
 	}
 	speedMsg struct {
 		endpoint string
@@ -106,7 +100,7 @@ func plainEmit(msg tea.Msg) {
 			return
 		}
 		if _, seen := plainNodes.LoadOrStore(m.exit+" "+m.colo, true); !seen {
-			fmt.Fprintf(plainOut, "  node: %s %s (%s)\n", m.exit, m.colo, m.endpoint)
+			fmt.Fprintf(plainOut, "  node: %s %s (%s)\n", m.exit, m.colo, m.result.endpoint)
 		}
 	case speedMsg:
 		fmt.Fprintf(plainOut, "  %-22s %s\n", m.endpoint, speedStr(m.mbps))
@@ -118,14 +112,13 @@ func plainEmit(msg tea.Msg) {
 const (
 	plainProgressSteps = 10
 
-	feedMax        = 12
-	nodeLineWidth  = 76
-	nodeMax        = 24
-	nodeGap        = 3
-	nodeSep        = " · "
-	minListRows    = 3
-	listChrome     = 5
-	minCountsWidth = 60
+	feedMax     = 12
+	minListRows = 3
+	listChrome  = 6
+	nodeCellW   = 12
+	nodeKeySep  = " › "
+	// the longest location seen on real runs, so the live columns match the result's
+	liveLocation = "Frankfurt-am-Main, DE"
 )
 
 type nodeStat struct {
@@ -153,9 +146,9 @@ type scanModel struct {
 	verified int
 	ports    []int
 	portsSet string
-	feed     []foundMsg
-	nodes  []nodeStat
-	speeds []speedMsg
+	feed     []endpointResult
+	nodes    []nodeStat
+	speeds   []speedMsg
 
 	feedFull  bool
 	nodesAll  bool
@@ -229,7 +222,10 @@ func (m scanModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case foundMsg:
-		m.feed = insertSorted(m.feed, msg, lessLatency)
+		if msg.torn {
+			return m, nil
+		}
+		m.feed = insertSorted(m.feed, msg.result, lessByLossRTT)
 		m.nodes = countNode(m.nodes, msg)
 		return m, nil
 
@@ -288,34 +284,6 @@ func countNode(nodes []nodeStat, msg foundMsg) []nodeStat {
 	return nodes
 }
 
-func lessLatency(a, b foundMsg) bool {
-	if a.loss != b.loss {
-		return a.loss < b.loss
-	}
-	pa, pb := a.sortPing(), b.sortPing()
-	if (pa <= 0) != (pb <= 0) {
-		return pa > 0
-	}
-	if pa != pb {
-		return pa < pb
-	}
-	return a.endpoint < b.endpoint
-}
-
-func (m foundMsg) sortPing() time.Duration {
-	if m.measured {
-		return m.tunPing
-	}
-	return m.epPing
-}
-
-func (m foundMsg) lossStr() string {
-	if !m.measured {
-		return "-"
-	}
-	return fmt.Sprintf("%.0f%%", m.loss*100)
-}
-
 func (m scanModel) barStyle() lipgloss.Style {
 	switch m.kind {
 	case barProbe, barSweep:
@@ -331,18 +299,12 @@ func (m scanModel) gridW3() int { return col3W(m.ping, m.speed) }
 func (m scanModel) liveStats() string {
 	st := m.st
 	pending := st.faint.Render("-")
-	var working []endpointResult
-	for _, f := range m.feed {
-		if f.result.working() {
-			working = append(working, f.result)
-		}
-	}
 	workingVal := pending
 	if m.verified > 0 {
-		workingVal = workingCell(st, len(working), m.verified)
+		workingVal = workingCell(st, len(m.feed), m.verified)
 	}
 	nodesVal := pending
-	if nodes := uniqueSorted(working, func(r endpointResult) string { return r.exit.colo }); len(nodes) > 0 {
+	if nodes := uniqueSorted(m.feed, func(r endpointResult) string { return r.exit.colo }); len(nodes) > 0 {
 		nodesVal = nodesCell(st, nodes)
 	}
 	head, portsVal := portsLabel(st, false), m.spin.View()+st.dim.Render(" probing")
@@ -371,7 +333,7 @@ func (m scanModel) View() string {
 		}
 		return failures + "\n"
 	}
-	full := m.feedFull && len(m.feed) > 0
+	full := m.feedFull && len(m.feed) > 0 && !m.nodesAll
 	var b strings.Builder
 	if !full {
 		b.WriteString(header(st, m.run, m.ping, m.note) + "\n\n" + m.liveStats() + "\n\n")
@@ -382,22 +344,17 @@ func (m scanModel) View() string {
 	if m.total > 0 {
 		b.WriteString(m.progressBar() + "\n")
 	}
-
-	nodes := ""
-	if len(m.nodes) > 0 && !full {
-		nodes = "\n" + m.renderNodes()
-	}
-	rows := m.listRows(strings.Count(b.String(), "\n") + strings.Count(nodes, "\n"))
-
-	if len(m.feed) > 0 {
+	rows := m.listRows(strings.Count(b.String(), "\n"))
+	switch {
+	case len(m.speeds) > 0:
+		b.WriteString("\n" + m.renderSpeeds(rows))
+	case m.nodesAll:
+		b.WriteString("\n" + m.renderNodes(rows))
+	default:
 		b.WriteString("\n" + m.renderFeed(rows))
 	}
-	b.WriteString(nodes)
-	if len(m.speeds) > 0 {
-		b.WriteString("\n" + m.renderSpeeds(rows))
-	}
 	if !m.finished {
-		b.WriteString("\n" + st.dim.Render(m.hint()) + "\n")
+		b.WriteString("\n" + centered(st.dim.Render(m.hint()), gridWidth(m.gridW3())) + "\n")
 	}
 	return b.String()
 }
@@ -420,35 +377,18 @@ func took(start time.Time) string {
 	return ""
 }
 
-func (m scanModel) counts() string {
-	if len(m.feed) == 0 || (m.width > 0 && m.width < minCountsWidth) {
-		return ""
+func (m scanModel) hint() string {
+	keys := m.quitHint
+	if m.nodesAll {
+		return keys + headerDivider + "n back to the feed"
 	}
-	torn := 0
-	for _, r := range m.feed {
-		if r.torn {
-			torn++
-		}
-	}
-	s := fmt.Sprintf("   working %d", len(m.feed)-torn)
-	if torn > 0 {
-		s += fmt.Sprintf(" · torn %d", torn)
+	if len(m.feed) > 0 {
+		keys += headerDivider + "f full list"
 	}
 	if len(m.nodes) > 0 {
-		s += fmt.Sprintf(" · nodes %d", len(m.nodes))
+		keys += headerDivider + "n nodes"
 	}
-	return s
-}
-
-func (m scanModel) hint() string {
-	keys := ""
-	if len(m.feed) > 0 {
-		keys += " · f for the feed alone"
-	}
-	if len(m.nodes) > nodeMax {
-		keys += " · n for every node"
-	}
-	return m.quitHint + keys
+	return keys
 }
 
 func (m scanModel) listRows(used int) int {
@@ -493,67 +433,54 @@ func writeFeedRest(b *strings.Builder, st conStyles, extra int) {
 	}
 }
 
-func (m scanModel) renderNodes() string {
-	st := m.st
-	limit := nodeMax
-	if m.nodesAll {
-		limit = len(m.nodes)
+func (m scanModel) moreLine(extra int, keyHint string) string {
+	if extra == 0 {
+		return ""
 	}
-	rows, extra := capped(m.nodes, limit)
-	wExit, wColo, wCount := 0, 0, 0
-	for _, r := range rows {
-		wExit = max(wExit, lipgloss.Width(r.exit))
-		wColo = max(wColo, len(r.colo))
-		wCount = max(wCount, len(strconv.Itoa(r.n)))
+	line := m.st.dim.Render(fmt.Sprintf("+%d more", extra))
+	if keyHint != "" {
+		line += m.st.faint.Render(headerDivider) + m.st.dim.Render(keyHint)
 	}
-	width := nodeLineWidth
-	if m.width > 0 {
-		width = m.width
-	}
-	cols := max(1, (width+nodeGap)/(wExit+wColo+wCount+lipgloss.Width(nodeSep)+1+nodeGap))
+	return line + "\n"
+}
 
-	var b strings.Builder
-	b.WriteString(st.dim.Render("NODES") + "\n")
-	for i, r := range rows {
-		exit := r.exit + strings.Repeat(" ", wExit-lipgloss.Width(r.exit))
-		b.WriteString(st.title.Render(exit) + st.dim.Render(nodeSep) + pad(r.colo, wColo) + " " + st.accent.Render(fmt.Sprintf("%*d", wCount, r.n)))
-		if i%cols == cols-1 || i == len(rows)-1 {
-			b.WriteString("\n")
-			continue
-		}
-		b.WriteString(strings.Repeat(" ", nodeGap))
+// Every exit›colo pair with its count, three to a grid row.
+func (m scanModel) renderNodes(limit int) string {
+	st := m.st
+	rows, extra := capped(m.nodes, limit*3)
+	cell := func(n nodeStat) string {
+		return fit(st.title.Render(n.exit+nodeKeySep+n.colo), nodeCellW) + strconv.Itoa(n.n)
 	}
-	writeFeedRest(&b, st, extra)
+	var b strings.Builder
+	b.WriteString(st.dim.Render("SEEN AS"+nodeKeySep+"NODE") + "\n" + st.faint.Render(strings.Repeat("─", gridWidth(m.gridW3()))) + "\n")
+	for i := 0; i < len(rows); i += 3 {
+		c := []string{"", "", ""}
+		for j := 0; j < 3 && i+j < len(rows); j++ {
+			c[j] = cell(rows[i+j])
+		}
+		b.WriteString(gridRow(c[0], c[1], c[2]) + "\n")
+	}
+	b.WriteString(m.moreLine(extra, ""))
 	return b.String()
 }
 
 func (m scanModel) renderFeed(limit int) string {
 	st := m.st
-	rows, extra := capped(m.feed, limit)
-	tunHead := ""
-	if m.ping {
-		tunHead = pad("TUN PING", 9) + " " + pad("LOSS", 6) + " "
-	}
+	locW := lipgloss.Width(liveLocation) + colGap
 	var b strings.Builder
-	b.WriteString(st.dim.Render(pad("ENDPOINT", 22)+" "+pad("ENDPOINT PING", 13)+" "+tunHead+pad("SEEN AS", 10)+" NODE") + "\n")
-	for _, r := range rows {
-		ep := pad(r.endpoint, 22)
-		ping := pad(latencyStr(r.epPing), 13)
-		tun := ""
-		if m.ping {
-			tun = pad(latencyStr(r.tunPing), 9) + " " + pad(r.lossStr(), 6) + " "
-		}
-		if r.torn {
-			b.WriteString(st.warn.Render(ep+" "+ping+" "+tun+"torn down") + "\n")
-			continue
-		}
-		exit := r.exit + strings.Repeat(" ", max(0, 10-lipgloss.Width(r.exit)))
-		tunSeg := ""
-		if m.ping {
-			tunSeg = st.accent.Render(tun)
-		}
-		b.WriteString(st.title.Render(ep) + " " + st.accent.Render(ping) + " " + tunSeg + exit + " " + r.colo + "\n")
+	b.WriteString(picksHead(st, locW, m.ping, m.speed) + "\n")
+	if len(m.feed) == 0 {
+		b.WriteString(st.faint.Render("nothing verified yet") + "\n")
+		return b.String()
 	}
-	writeFeedRest(&b, st, extra)
+	rows, extra := capped(m.feed, limit)
+	for i, r := range rows {
+		b.WriteString(pickRow(st, r, locW, i == 0, m.ping, m.speed) + "\n")
+	}
+	keyHint := "f to show all"
+	if m.feedFull {
+		keyHint = ""
+	}
+	b.WriteString(m.moreLine(extra, keyHint))
 	return b.String()
 }
