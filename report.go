@@ -16,6 +16,7 @@ import (
 
 var (
 	dimColor    = lipgloss.Color("240")
+	faintColor  = lipgloss.Color("238")
 	okColor     = lipgloss.Color("42")
 	failColor   = lipgloss.Color("196")
 	warnColor   = lipgloss.Color("214")
@@ -23,13 +24,14 @@ var (
 )
 
 type conStyles struct {
-	title, dim, ok, fail, warn, accent, box, cell lipgloss.Style
+	title, dim, faint, ok, fail, warn, accent, box, cell lipgloss.Style
 }
 
 func newConStyles(r *lipgloss.Renderer) conStyles {
 	return conStyles{
 		title:  r.NewStyle().Bold(true),
 		dim:    r.NewStyle().Foreground(dimColor),
+		faint:  r.NewStyle().Foreground(faintColor),
 		ok:     r.NewStyle().Foreground(okColor),
 		fail:   r.NewStyle().Foreground(failColor),
 		warn:   r.NewStyle().Foreground(warnColor),
@@ -40,6 +42,16 @@ func newConStyles(r *lipgloss.Renderer) conStyles {
 }
 
 const projectURL = "https://github.com/vernette/warpscout"
+
+const (
+	col1W         = 24
+	col2W         = 37
+	epPingColW    = 15
+	tunPingColW   = 13
+	lossColW      = 6
+	speedColW     = 4
+	headerDivider = " · "
+)
 
 const (
 	statusOK = iota
@@ -383,38 +395,87 @@ func writeConsole(w io.Writer, ph phaseResult, r *lipgloss.Renderer, ping bool) 
 		return
 	}
 
-	fmt.Fprintln(w, banner(st))
+	fmt.Fprintln(w, header(st, ph.run, ping))
 	fmt.Fprintln(w)
-	fmt.Fprintf(w, "Proto:     %s\n", st.accent.Render(protoLine(ph.run)))
-	writeJunkNote(w, st, ph.run)
 	fmt.Fprintf(w, "Nodes:     %s\n", st.accent.Render(uniqueSorted(working, func(r endpointResult) string { return r.exit.colo }, noFlag)))
 	fmt.Fprintf(w, "Seen as:   %s\n", st.accent.Render(uniqueSorted(working, func(r endpointResult) string { return r.exit.loc }, flagEmoji)))
-	if ping {
-		fmt.Fprintf(w, "Ping to:   %s\n", st.accent.Render(pingTargetLabel()))
-	}
 	fmt.Fprintf(w, "Working:   %s\n", st.ok.Render(strconv.Itoa(len(working)))+st.dim.Render(" / ")+strconv.Itoa(len(results))+" probed")
 	writeTornNote(w, st, len(torn))
 	writePicksTable(w, st, working, torn, ping)
 }
 
-func protoLine(run protoRun) string {
+func fit(s string, w int) string {
+	return s + strings.Repeat(" ", max(0, w-lipgloss.Width(s)))
+}
+
+func gridRow(a, b, c string) string {
+	return strings.TrimRight(fit(a, col1W)+" "+fit(b, col2W)+" "+c, " ")
+}
+
+func col3W(ping, speed bool) int {
+	w := epPingColW
+	if ping {
+		w += tunPingColW + lossColW
+	}
+	if speed {
+		w += speedColW
+	}
+	return w
+}
+
+func protoName(run protoRun) string {
 	name := strings.ToUpper(run.name)
 	if outer == nil {
 		return name
 	}
-	return fmt.Sprintf("%s via %s (%s)", name, strings.ToUpper(outer.run.name), outer.endpoint)
+	return name + " via " + strings.ToUpper(outer.run.name)
 }
 
-func writeJunkNote(w io.Writer, st conStyles, run protoRun) {
-	if outer != nil && outer.run.isAWG() {
+func i1Short() string {
+	if genI1Label != "" {
+		return "I1 " + genI1Label
+	}
+	switch awgI1 {
+	case "":
+		return "no I1"
+	case i1Default:
+		return "I1 iCloud"
+	}
+	return "I1 custom"
+}
+
+// The protocol-specific setting: junk for awg (the outer's under -through), the SNI for masque.
+func protoParam(st conStyles, run protoRun) (label, value string) {
+	if outer != nil {
 		run = outer.run
 	}
-	if !run.isAWG() {
-		return
+	switch {
+	case run.isAWG():
+		return "JUNK", fmt.Sprintf("jc=%d jmin=%d jmax=%d", awgJc, awgJmin, awgJmax) + st.faint.Render(headerDivider) + i1Short()
+	case run.isMASQUE():
+		return "SNI", masqueSNI
 	}
-	fmt.Fprintf(w, "Junk:      %s %s\n",
-		st.accent.Render(fmt.Sprintf("jc=%d jmin=%d jmax=%d", awgJc, awgJmin, awgJmax)),
-		st.dim.Render("("+i1Note()+")"))
+	return "", ""
+}
+
+func header(st conStyles, run protoRun, ping bool) string {
+	divider := st.faint.Render(headerDivider)
+	credit := st.accent.Bold(true).Render("warpscout") + divider +
+		st.dim.Render("Made with ") + st.fail.Render("<3") + st.dim.Render(" by vernette") + divider +
+		st.accent.Render(strings.TrimPrefix(projectURL, "https://"))
+	paramLabel, param := protoParam(st, run)
+	labels := []string{"PROTOCOL", paramLabel, ""}
+	values := []string{st.title.Render(protoName(run)), param, ""}
+	if ping {
+		labels[2], values[2] = "TUNNEL PING TO", pingTargetLabel()
+	}
+	rows := []string{credit, "",
+		gridRow(st.dim.Render(labels[0]), st.dim.Render(labels[1]), st.dim.Render(labels[2])),
+		gridRow(values[0], values[1], values[2])}
+	if outer != nil {
+		rows = append(rows, "", st.dim.Render("THROUGH"), outer.endpoint)
+	}
+	return strings.Join(rows, "\n")
 }
 
 func writeTornNote(w io.Writer, st conStyles, n int) {
@@ -422,21 +483,6 @@ func writeTornNote(w io.Writer, st conStyles, n int) {
 		return
 	}
 	fmt.Fprintf(w, "%-11s%s\n", "Torn down:", st.warn.Render(fmt.Sprintf("%d (handshake ok, then cut mid-stream)", n)))
-}
-
-func banner(st conStyles) string {
-	heart := "<3"
-	if showEmoji {
-		// U+2764 with VS16 measures as one cell but renders as two, so the box
-		// misaligns - a U+1F49x heart is measured and rendered the same width.
-		heart = "💕"
-	}
-	credit := st.dim.Render("Made with ") + st.fail.Render(heart) + st.dim.Render(" by vernette")
-	return st.box.Render(lipgloss.JoinVertical(lipgloss.Center,
-		st.title.Render("WARPSCOUT"),
-		credit,
-		st.dim.Render(projectURL),
-	))
 }
 
 type pickRow struct {
