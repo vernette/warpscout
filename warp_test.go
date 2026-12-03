@@ -1592,7 +1592,7 @@ func TestPrintBest(t *testing.T) {
 	ep := endpointResult{endpoint: "1.2.3.4:2408", ok: true, durable: true}
 
 	var buf bytes.Buffer
-	if err := printBest(&buf, phaseResult{run, []endpointResult{ep}}); err != nil {
+	if err := printBest(&buf, phaseResult{run: run, results: []endpointResult{ep}}); err != nil {
 		t.Fatalf("printBest: %v", err)
 	}
 	if got := strings.TrimSpace(buf.String()); got != ep.endpoint {
@@ -1600,7 +1600,7 @@ func TestPrintBest(t *testing.T) {
 	}
 
 	buf.Reset()
-	torn := phaseResult{run, []endpointResult{{endpoint: ep.endpoint, ok: true}}}
+	torn := phaseResult{run: run, results: []endpointResult{{endpoint: ep.endpoint, ok: true}}}
 	switch err := printBest(&buf, torn); {
 	case err == nil:
 		t.Error("-best with nothing but torn-down endpoints reported success")
@@ -1615,7 +1615,7 @@ func TestPrintBest(t *testing.T) {
 func TestWriteConfFile(t *testing.T) {
 	run := protoRun{kindWG, protoWG}
 	ep := endpointResult{endpoint: "1.2.3.4:2408", ok: true, durable: true}
-	working := phaseResult{run, []endpointResult{ep}}
+	working := phaseResult{run: run, results: []endpointResult{ep}}
 
 	dir := t.TempDir()
 	conf := filepath.Join(dir, "wg.conf")
@@ -1631,7 +1631,7 @@ func TestWriteConfFile(t *testing.T) {
 		t.Error("unwritable -conf path reported success")
 	}
 
-	torn := phaseResult{run, []endpointResult{{endpoint: ep.endpoint, ok: true}}}
+	torn := phaseResult{run: run, results: []endpointResult{{endpoint: ep.endpoint, ok: true}}}
 	tornConf := filepath.Join(dir, "torn.conf")
 	switch err := writeConfFile(options{conf: tornConf}, torn); {
 	case err == nil:
@@ -1947,5 +1947,37 @@ func TestAWG31Params(t *testing.T) {
 		if !strings.Contains(conf, want) {
 			t.Errorf("awg31 conf missing %q:\n%s", want, conf)
 		}
+	}
+}
+
+func TestTruncList(t *testing.T) {
+	items := []string{"500", "1701", "2408", "4500"}
+	for _, c := range []struct {
+		w    int
+		want string
+	}{{30, "500 1701 2408 4500"}, {18, "500 1701 2408 4500"}, {14, "500 1701 +2"}, {3, "+4"}} {
+		if got := truncList(items, c.w); got != c.want {
+			t.Errorf("truncList(w=%d) = %q, want %q", c.w, got, c.want)
+		}
+	}
+}
+
+func TestStatsPorts(t *testing.T) {
+	st := newConStyles(lipgloss.NewRenderer(io.Discard))
+	run := protoRun{kindAWG, protoAWG}
+	working := []endpointResult{{endpoint: "1.2.3.4:854", exit: metaResult{colo: "FRA"}, ok: true, durable: true}}
+	out := stats(st, phaseResult{run: run, results: working, ports: []int{903, 854}}, working, 30)
+	if !strings.Contains(out, "primary blocked") || !strings.Contains(out, "854 903") {
+		t.Errorf("alternate-only ports not flagged:\n%s", out)
+	}
+	out = stats(st, phaseResult{run: run, results: working, ports: []int{4500}, portsSet: "-port"}, working, 30)
+	if strings.Contains(out, "primary blocked") || !strings.Contains(out, "set by -port") {
+		t.Errorf("-port not shown as pinned:\n%s", out)
+	}
+	masque := protoRun{kindMASQUE, protoMASQUE}
+	working[0].endpoint = "162.159.198.1:443"
+	out = stats(st, phaseResult{run: masque, results: working, ports: masqueEndpointPorts}, working, 30)
+	if !strings.Contains(out, "443") || strings.Contains(out, "8443") {
+		t.Errorf("masque should list only the ports that carried data:\n%s", out)
 	}
 }

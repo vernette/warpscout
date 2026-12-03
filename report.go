@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,10 +22,11 @@ var (
 	failColor   = lipgloss.Color("196")
 	warnColor   = lipgloss.Color("214")
 	accentColor = lipgloss.Color("39")
+	violetColor = lipgloss.Color("141")
 )
 
 type conStyles struct {
-	title, dim, faint, ok, fail, warn, accent, box, cell lipgloss.Style
+	title, dim, faint, ok, fail, warn, accent, violet, box, cell lipgloss.Style
 }
 
 func newConStyles(r *lipgloss.Renderer) conStyles {
@@ -36,6 +38,7 @@ func newConStyles(r *lipgloss.Renderer) conStyles {
 		fail:   r.NewStyle().Foreground(failColor),
 		warn:   r.NewStyle().Foreground(warnColor),
 		accent: r.NewStyle().Foreground(accentColor),
+		violet: r.NewStyle().Foreground(violetColor),
 		box:    r.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(dimColor).Padding(0, 1),
 		cell:   r.NewStyle().Padding(0, 1),
 	}
@@ -170,8 +173,6 @@ func latencyStr(d time.Duration) string {
 func (r endpointResult) working() bool  { return r.ok && r.durable }
 func (r endpointResult) tornDown() bool { return r.ok && !r.durable }
 
-func noFlag(string) string { return "" }
-
 func withFlag(flag, code string) string {
 	if flag == "" {
 		return code
@@ -244,7 +245,8 @@ func filterResults(ph phaseResult, keep func(endpointResult) bool) phaseResult {
 			kept = append(kept, r)
 		}
 	}
-	return phaseResult{ph.run, kept}
+	ph.results = kept
+	return ph
 }
 
 func workingSorted(results []endpointResult) []endpointResult {
@@ -391,16 +393,12 @@ func writeConsole(w io.Writer, ph phaseResult, r *lipgloss.Renderer, ping bool) 
 	fmt.Fprintln(w)
 	if len(working) == 0 {
 		fmt.Fprintln(w, st.fail.Render("No working endpoints found."))
-		writeTornNote(w, st, len(torn))
 		return
 	}
 
 	fmt.Fprintln(w, header(st, ph.run, ping))
 	fmt.Fprintln(w)
-	fmt.Fprintf(w, "Nodes:     %s\n", st.accent.Render(uniqueSorted(working, func(r endpointResult) string { return r.exit.colo }, noFlag)))
-	fmt.Fprintf(w, "Seen as:   %s\n", st.accent.Render(uniqueSorted(working, func(r endpointResult) string { return r.exit.loc }, flagEmoji)))
-	fmt.Fprintf(w, "Working:   %s\n", st.ok.Render(strconv.Itoa(len(working)))+st.dim.Render(" / ")+strconv.Itoa(len(results))+" probed")
-	writeTornNote(w, st, len(torn))
+	fmt.Fprintln(w, stats(st, ph, working, col3W(ping, anySpeed(results))))
 	writePicksTable(w, st, working, torn, ping)
 }
 
@@ -478,11 +476,63 @@ func header(st conStyles, run protoRun, ping bool) string {
 	return strings.Join(rows, "\n")
 }
 
-func writeTornNote(w io.Writer, st conStyles, n int) {
-	if n == 0 {
-		return
+// Items that fit in w, the rest as "+N".
+func truncList(items []string, w int) string {
+	out := ""
+	for i, it := range items {
+		next := strings.TrimSpace(out + " " + it)
+		rest := ""
+		if i < len(items)-1 {
+			rest = fmt.Sprintf(" +%d", len(items)-i-1)
+		}
+		if len(next)+len(rest) > w {
+			return strings.TrimSpace(fmt.Sprintf("%s +%d", out, len(items)-i))
+		}
+		out = next
 	}
-	fmt.Fprintf(w, "%-11s%s\n", "Torn down:", st.warn.Render(fmt.Sprintf("%d (handshake ok, then cut mid-stream)", n)))
+	return out
+}
+
+// masque skips phase 1, so its ports are the ones that carried data.
+func shownPorts(ph phaseResult, working []endpointResult) []int {
+	if !ph.run.isMASQUE() {
+		return slices.Sorted(slices.Values(ph.ports))
+	}
+	var ports []int
+	for _, r := range working {
+		if ap, err := netip.ParseAddrPort(r.endpoint); err == nil && !slices.Contains(ports, int(ap.Port())) {
+			ports = append(ports, int(ap.Port()))
+		}
+	}
+	slices.Sort(ports)
+	return ports
+}
+
+func primaryBlocked(ph phaseResult) bool {
+	return ph.portsSet == "" && !ph.run.isMASQUE() && !slices.ContainsFunc(ph.ports, func(p int) bool { return slices.Contains(primaryWarpPorts, p) })
+}
+
+func stats(st conStyles, ph phaseResult, working []endpointResult, w3 int) string {
+	bar := func(s lipgloss.Style, w int) string { return s.Render(strings.Repeat("━", w)) }
+	portsLabel := st.title.Render("PORTS")
+	if primaryBlocked(ph) {
+		portsLabel += st.warn.Render("  primary blocked")
+	}
+	var ports []string
+	for _, p := range shownPorts(ph, working) {
+		ports = append(ports, strconv.Itoa(p))
+	}
+	portsValue := st.violet.Bold(true).Render(truncList(ports, w3))
+	if ph.portsSet != "" {
+		portsValue += st.dim.Render("  set by " + ph.portsSet)
+	}
+	nodes := uniqueSorted(working, func(r endpointResult) string { return r.exit.colo })
+	count := strconv.Itoa(len(nodes))
+	return gridRow(st.title.Render("WORKING"), st.title.Render("NODES"), portsLabel) + "\n" +
+		bar(st.ok, col1W) + " " + bar(st.accent, col2W) + " " + bar(st.violet, w3) + "\n" +
+		gridRow(st.ok.Bold(true).Render(strconv.Itoa(len(working)))+st.dim.Render(fmt.Sprintf(" / %d probed", len(ph.results))),
+			st.accent.Bold(true).Render(count)+st.dim.Render("  "+truncList(nodes, col2W-len(count)-2)),
+			portsValue)
 }
 
 type pickRow struct {
@@ -593,7 +643,7 @@ func writePicksTable(w io.Writer, st conStyles, working, torn []endpointResult, 
 	fmt.Fprintln(w, t.Render())
 }
 
-func uniqueSorted(working []endpointResult, key func(endpointResult) string, flagFor func(string) string) string {
+func uniqueSorted(working []endpointResult, key func(endpointResult) string) []string {
 	seen := make(map[string]struct{})
 	for _, r := range working {
 		if v := key(r); v != "" {
@@ -605,10 +655,7 @@ func uniqueSorted(working []endpointResult, key func(endpointResult) string, fla
 		vals = append(vals, v)
 	}
 	sort.Strings(vals)
-	for i, v := range vals {
-		vals[i] = withFlag(flagFor(v), v)
-	}
-	return strings.Join(vals, "  ")
+	return vals
 }
 
 // Set from -sweep-ports (flags.go), for the reason bestBy is a global: a run that
@@ -668,8 +715,10 @@ func writeNodePicks(w io.Writer, working []endpointResult, ping, speed bool) {
 }
 
 type phaseResult struct {
-	run     protoRun
-	results []endpointResult
+	run      protoRun
+	results  []endpointResult
+	ports    []int
+	portsSet string // the flag that fixed ports, empty when phase 1 found them
 }
 
 func writeToFile(path string, ph phaseResult, ping bool) error {

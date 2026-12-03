@@ -512,12 +512,15 @@ func runScan(ctx context.Context, opts options, run protoRun, ips []netip.Addr, 
 		emit(stepMsg{done: true, label: "Through", summary: outer.label})
 	}
 	ports := masqueEndpointPorts
+	portsSet := ""
 	if opts.port != 0 {
+		portsSet = "-port"
 		ports = []int{opts.port}
 		warpPorts = ports
 		emit(stepMsg{done: true, label: "Port", summary: fmt.Sprintf("%d (pinned, phase 1 skipped)", opts.port)})
 	}
 	if opts.sweepPorts == sweepAll {
+		portsSet = "-sweep-ports all"
 		warpPorts = allWarpPorts()
 		emit(stepMsg{done: true, label: "Ports", summary: fmt.Sprintf("sweeping all %d known ports (phase 1 skipped)", len(warpPorts))})
 	}
@@ -575,5 +578,5 @@ func runScan(ctx context.Context, opts options, run protoRun, ips []netip.Addr, 
 	emit(barEndMsg{label: label, summary: "done"})
 
 	emit(doneMsg{})
-	return phaseResult{run, results}, nil
+	return phaseResult{run: run, results: results, ports: ports, portsSet: portsSet}, nil
 }
