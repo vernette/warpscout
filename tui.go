@@ -341,7 +341,10 @@ func (m scanModel) liveStats() string {
 func (m scanModel) progressBar() string {
 	st, w := m.st, gridWidth(m.gridW3())
 	left := m.spin.View() + " " + st.title.Render(barTitles[m.kind])
-	right := fmt.Sprintf("%d / %d", m.done, m.total) + st.faint.Render(headerDivider) + st.dim.Render(time.Since(m.barAt).Truncate(time.Second).String())
+	right := st.dim.Render(time.Since(m.barAt).Truncate(time.Second).String())
+	if m.kind != barVerify {
+		right = fmt.Sprintf("%d / %d", m.done, m.total) + st.faint.Render(headerDivider) + right
+	}
 	gap := strings.Repeat(" ", max(1, w-lipgloss.Width(left)-lipgloss.Width(right)))
 	filled := w * m.done / m.total
 	return left + gap + right + "\n" + m.barStyle().Render(strings.Repeat("━", filled)) + st.faint.Render(strings.Repeat("━", w-filled))

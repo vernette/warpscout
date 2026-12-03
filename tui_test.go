@@ -145,11 +145,16 @@ func TestScanModelElapsed(t *testing.T) {
 	}
 
 	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
-	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 10, kind: barVerify})
+	m, _ = m.Update(barBeginMsg{label: "Speedtest", total: 10, kind: barSpeed})
 	sm := m.(scanModel)
 	sm.barAt = time.Now().Add(-time.Minute)
 	if v := sm.View(); !strings.Contains(v, "0 / 10") || !strings.Contains(v, "1m0s") {
 		t.Errorf("view = %q, want the bar's count and elapsed time", v)
+	}
+
+	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 10, kind: barVerify})
+	if v := m.(scanModel).View(); strings.Contains(v, "0 / 10") {
+		t.Errorf("view = %q, want no count on the verify bar, WORKING carries it", v)
 	}
 }
 
