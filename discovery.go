@@ -102,20 +102,20 @@ func interfaceAddr(name string, v6 bool) (netip.Addr, error) {
 
 func reachablePorts(ctx context.Context, run protoRun, ips []netip.Addr, timeout time.Duration, sample, jobs int, emit emitter) ([]int, error) {
 	sampled := sampleAddrs(ips, sample)
-	ports, err := probePorts(ctx, run, sampled, primaryWarpPorts, timeout, jobs, emit, "Phase 1: probing reachable WARP ports")
+	ports, err := probePorts(ctx, run, sampled, primaryWarpPorts, timeout, jobs, emit, "Phase 1: probing reachable WARP ports", barProbe)
 	if err != nil || len(ports) > 0 {
 		return ports, err
 	}
 	// No primary port got through: locked-down network, sweep the alternates.
-	return probePorts(ctx, run, sampled, extendedWarpPorts, timeout, jobs, emit, "Phase 1: sweeping alternate WARP ports")
+	return probePorts(ctx, run, sampled, extendedWarpPorts, timeout, jobs, emit, "Phase 1: sweeping alternate WARP ports", barSweep)
 }
 
 // One address at a time per tunnel, so the answer stays one address's port list
 // rather than a mix: the first address that answers wins and cancels the rest.
 // Sequentially this cost 4+50 ports x -timeout per dead address, measured at 109s
 // on an address that answers nothing, times the whole sample.
-func probePorts(ctx context.Context, run protoRun, ips []netip.Addr, ports []int, timeout time.Duration, jobs int, emit emitter, label string) ([]int, error) {
-	emit(barBeginMsg{label: label, total: len(ips)})
+func probePorts(ctx context.Context, run protoRun, ips []netip.Addr, ports []int, timeout time.Duration, jobs int, emit emitter, label string, kind barKind) ([]int, error) {
+	emit(barBeginMsg{label: label, total: len(ips), kind: kind})
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

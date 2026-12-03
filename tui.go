@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -26,6 +25,11 @@ type (
 	barBeginMsg struct {
 		label string
 		total int
+		kind  barKind
+	}
+	portsMsg struct {
+		ports []int
+		set   string
 	}
 	probedMsg struct{}
 	foundMsg  struct {
@@ -48,6 +52,22 @@ type (
 )
 
 type emitter func(tea.Msg)
+
+type barKind int
+
+const (
+	barProbe barKind = iota
+	barSweep
+	barVerify
+	barSpeed
+)
+
+var barTitles = map[barKind]string{
+	barProbe:  "Probing ports",
+	barSweep:  "Sweeping alternate ports",
+	barVerify: "Verifying tunnels",
+	barSpeed:  "Measuring speed",
+}
 
 var (
 	plainNodes sync.Map
@@ -105,9 +125,6 @@ const (
 	nodeSep        = " · "
 	minListRows    = 3
 	listChrome     = 5
-	barWidth       = 28
-	minBarWidth    = 10
-	barMargin      = 14
 	minCountsWidth = 60
 )
 
@@ -118,23 +135,25 @@ type nodeStat struct {
 
 type scanModel struct {
 	cancel   context.CancelFunc
+	run      protoRun
 	ping     bool
-	header   string
+	speed    bool
+	note     string
 	quitHint string
 	st       conStyles
 	spin     spinner.Model
-	bar      progress.Model
 
-	width  int
-	height int
-	stepAt time.Time
-	barAt  time.Time
-	lines  []string
-	step   string
-	label  string
-	total  int
-	done   int
-	feed   []foundMsg
+	width    int
+	height   int
+	barAt    time.Time
+	lines    []string
+	kind     barKind
+	total    int
+	done     int
+	verified int
+	ports    []int
+	portsSet string
+	feed     []foundMsg
 	nodes  []nodeStat
 	speeds []speedMsg
 
@@ -144,18 +163,20 @@ type scanModel struct {
 	finished  bool
 }
 
-func newScanModel(cancel context.CancelFunc, ping bool) scanModel {
+func newScanModel(cancel context.CancelFunc, run protoRun, ping, speed bool, note string) scanModel {
 	st := newConStyles(lipgloss.NewRenderer(os.Stderr))
 	sp := spinner.New()
 	sp.Spinner = scanSpinner
-	sp.Style = st.accent
+	sp.Style = st.violet
 	return scanModel{
 		cancel:   cancel,
+		run:      run,
 		ping:     ping,
+		speed:    speed,
+		note:     note,
 		quitHint: "q to quit",
 		st:       st,
 		spin:     sp,
-		bar:      progress.New(progress.WithDefaultGradient(), progress.WithWidth(barWidth)),
 	}
 }
 
@@ -165,7 +186,6 @@ func (m scanModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.bar.Width = min(barWidth, max(minBarWidth, msg.Width-barMargin))
 		return m, nil
 
 	case tea.KeyMsg:
@@ -185,27 +205,26 @@ func (m scanModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case stepMsg:
-		switch {
-		case msg.fail:
-			m.step = ""
+		if msg.fail {
 			m.lines = append(m.lines, m.st.fail.Render(glyphFail+" "+msg.summary))
-		case msg.done:
-			m.step = ""
-			m.lines = append(m.lines, m.st.ok.Render(glyphOK+" ")+m.st.title.Render(msg.label)+": "+msg.summary+took(m.stepAt))
-			m.stepAt = time.Time{}
-		default:
-			m.step, m.stepAt = msg.label, time.Now()
 		}
 		return m, nil
 
+	case portsMsg:
+		m.ports, m.portsSet = msg.ports, msg.set
+		return m, nil
+
 	case barBeginMsg:
-		m.label, m.total, m.done, m.barAt = msg.label, msg.total, 0, time.Now()
-		return m, m.bar.SetPercent(0)
+		m.kind, m.total, m.done, m.barAt = msg.kind, msg.total, 0, time.Now()
+		m.spin.Style = m.barStyle()
+		return m, nil
 
 	case probedMsg:
 		if m.total > 0 {
 			m.done++
-			return m, m.bar.SetPercent(float64(m.done) / float64(m.total))
+		}
+		if m.kind == barVerify {
+			m.verified++
 		}
 		return m, nil
 
@@ -219,26 +238,16 @@ func (m scanModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case barEndMsg:
-		m.label, m.total, m.done = "", 0, 0
-		m.lines = append(m.lines, m.st.ok.Render(glyphOK+" ")+m.st.title.Render(msg.label)+": "+msg.summary+took(m.barAt))
-		m.barAt = time.Time{}
+		m.total, m.done = 0, 0
 		return m, nil
 
 	case doneMsg:
 		m.finished = true
-		if m.dropLists {
-			m.feed, m.speeds, m.nodes = nil, nil, nil
-		}
 		return m, tea.Quit
 
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spin, cmd = m.spin.Update(msg)
-		return m, cmd
-
-	case progress.FrameMsg:
-		pm, cmd := m.bar.Update(msg)
-		m.bar = pm.(progress.Model)
 		return m, cmd
 	}
 	return m, nil
@@ -307,25 +316,71 @@ func (m foundMsg) lossStr() string {
 	return fmt.Sprintf("%.0f%%", m.loss*100)
 }
 
-func (m scanModel) View() string {
-	st := m.st
-	full := m.feedFull && len(m.feed) > 0
-	var b strings.Builder
-	if m.header != "" && !full {
-		b.WriteString(st.title.Render(m.header) + "\n\n")
+func (m scanModel) barStyle() lipgloss.Style {
+	switch m.kind {
+	case barProbe, barSweep:
+		return m.st.violet
+	case barSpeed:
+		return m.st.accent
 	}
+	return m.st.ok
+}
 
-	if !full {
-		for _, l := range m.lines {
-			b.WriteString(l + "\n")
+func (m scanModel) gridW3() int { return col3W(m.ping, m.speed) }
+
+func (m scanModel) liveStats() string {
+	st := m.st
+	pending := st.faint.Render("-")
+	var working []endpointResult
+	for _, f := range m.feed {
+		if f.result.working() {
+			working = append(working, f.result)
 		}
 	}
-	if m.step != "" && !full {
-		b.WriteString(m.spin.View() + " " + st.title.Render(m.step) + "\n")
+	workingVal := pending
+	if m.verified > 0 {
+		workingVal = workingCell(st, len(working), m.verified)
+	}
+	nodesVal := pending
+	if nodes := uniqueSorted(working, func(r endpointResult) string { return r.exit.colo }); len(nodes) > 0 {
+		nodesVal = nodesCell(st, nodes)
+	}
+	head, portsVal := portsLabel(st, false), m.spin.View()+st.dim.Render(" probing")
+	if m.ports != nil {
+		head = portsLabel(st, primaryBlocked(phaseResult{run: m.run, ports: m.ports, portsSet: m.portsSet}))
+		portsVal = portsCell(st, m.ports, m.portsSet, m.gridW3())
+	}
+	return statsGrid(st, m.gridW3(), head, workingVal, nodesVal, portsVal)
+}
+
+func (m scanModel) progressBar() string {
+	st, w := m.st, gridWidth(m.gridW3())
+	left := m.spin.View() + " " + st.title.Render(barTitles[m.kind])
+	right := fmt.Sprintf("%d / %d", m.done, m.total) + st.faint.Render(headerDivider) + st.dim.Render(time.Since(m.barAt).Truncate(time.Second).String())
+	gap := strings.Repeat(" ", max(1, w-lipgloss.Width(left)-lipgloss.Width(right)))
+	filled := w * m.done / m.total
+	return left + gap + right + "\n" + m.barStyle().Render(strings.Repeat("━", filled)) + st.faint.Render(strings.Repeat("━", w-filled))
+}
+
+func (m scanModel) View() string {
+	st := m.st
+	failures := strings.Join(m.lines, "\n")
+	if m.finished && m.dropLists {
+		if failures == "" {
+			return ""
+		}
+		return failures + "\n"
+	}
+	full := m.feedFull && len(m.feed) > 0
+	var b strings.Builder
+	if !full {
+		b.WriteString(header(st, m.run, m.ping, m.note) + "\n\n" + m.liveStats() + "\n\n")
+		if failures != "" {
+			b.WriteString(failures + "\n")
+		}
 	}
 	if m.total > 0 {
-		b.WriteString(m.spin.View() + " " + st.title.Render(m.label) + "\n")
-		b.WriteString("  " + m.bar.View() + fmt.Sprintf("  %d/%d", m.done, m.total) + st.dim.Render(m.counts()+since(m.barAt)) + "\n")
+		b.WriteString(m.progressBar() + "\n")
 	}
 
 	nodes := ""

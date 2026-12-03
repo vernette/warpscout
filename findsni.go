@@ -67,7 +67,7 @@ func runFindSNI(ctx context.Context, opts options, run protoRun, ips []netip.Add
 			fmt.Fprintln(os.Stderr, errPal.dim(header))
 		}
 
-		ph, err := runScanUI(ctx, cancel, opts, run, ips, timeout, header, findSNIQuitHint)
+		ph, err := runScanUI(ctx, cancel, opts, run, ips, timeout, fmt.Sprintf("%d / %d", i+1, len(sniCandidates)), findSNIQuitHint)
 		if ctx.Err() != nil {
 			break
 		}

@@ -13,7 +13,7 @@ import (
 )
 
 func TestScanModelFeed(t *testing.T) {
-	var m tea.Model = newScanModel(nil, false)
+	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
 
 	step := func(msg tea.Msg) { m, _ = m.Update(msg) }
 
@@ -49,8 +49,8 @@ func TestScanModelFeed(t *testing.T) {
 }
 
 func TestScanModelFitsWindow(t *testing.T) {
-	var m tea.Model = newScanModel(nil, false)
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 26})
 	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 200})
 	for i := 0; i < 200; i++ {
 		m, _ = m.Update(foundMsg{
@@ -62,11 +62,11 @@ func TestScanModelFitsWindow(t *testing.T) {
 	}
 
 	lines := strings.Count(m.(scanModel).View(), "\n")
-	if lines > 20 {
-		t.Errorf("view = %d lines, want <= 20 (window height)", lines)
+	if lines > 26 {
+		t.Errorf("view = %d lines, want <= 26 (window height)", lines)
 	}
-	if lines < 10 {
-		t.Errorf("view = %d lines, wastes a 20-line window", lines)
+	if lines < 20 {
+		t.Errorf("view = %d lines, wastes a 26-line window", lines)
 	}
 
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 60, Height: 60})
@@ -76,8 +76,8 @@ func TestScanModelFitsWindow(t *testing.T) {
 }
 
 func TestScanModelExpandFeed(t *testing.T) {
-	var m tea.Model = newScanModel(nil, false)
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 20})
+	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
 	m, _ = m.Update(stepMsg{done: true, label: "Phase 1", summary: "2408"})
 	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 200})
 	for i := 0; i < 60; i++ {
@@ -99,13 +99,13 @@ func TestScanModelExpandFeed(t *testing.T) {
 	if rows := strings.Count(v, ":2408"); rows <= 9 {
 		t.Errorf("feed = %d rows after f, want more than the 9 it had", rows)
 	}
-	if lines := strings.Count(v, "\n"); lines > 20 || lines != before {
+	if lines := strings.Count(v, "\n"); lines > 30 || lines != before {
 		t.Errorf("view = %d lines after f, want %d (window height)", lines, before)
 	}
 }
 
 func TestScanModelDropsFeedOnDone(t *testing.T) {
-	sm := newScanModel(nil, false)
+	sm := newScanModel(nil, protoRun{}, false, false, "")
 	sm.dropLists = true
 	var m tea.Model = sm
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 70, Height: 30})
@@ -113,17 +113,18 @@ func TestScanModelDropsFeedOnDone(t *testing.T) {
 	m, _ = m.Update(barEndMsg{label: "Phase 2", summary: "done"})
 	m, _ = m.Update(doneMsg{})
 
-	v := m.(scanModel).View()
-	if strings.Contains(v, ":2408") || strings.Contains(v, "NODES") {
-		t.Error("the feed and the node panel should go once the report repeats them")
+	if v := m.(scanModel).View(); v != "" {
+		t.Errorf("view = %q, want it cleared for the report that repeats it", v)
 	}
-	if !strings.Contains(v, "Phase 2") {
-		t.Error("the phase lines should stay")
+
+	m, _ = m.Update(stepMsg{fail: true, summary: "no reachable WARP port"})
+	if v := m.(scanModel).View(); !strings.Contains(v, "no reachable WARP port") {
+		t.Errorf("view = %q, want the failure kept", v)
 	}
 }
 
 func TestScanModelCounts(t *testing.T) {
-	var m tea.Model = newScanModel(nil, false)
+	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 10})
 	m, _ = m.Update(foundMsg{endpoint: "a:2408", exit: "DE", colo: "FRA"})
@@ -146,14 +147,12 @@ func TestScanModelElapsed(t *testing.T) {
 		t.Errorf("since(now) = %q, want empty under a second", got)
 	}
 
-	var m tea.Model = newScanModel(nil, false)
-	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 10})
+	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
+	m, _ = m.Update(barBeginMsg{label: "Phase 2", total: 10, kind: barVerify})
 	sm := m.(scanModel)
 	sm.barAt = time.Now().Add(-time.Minute)
-	m, _ = tea.Model(sm).Update(barEndMsg{label: "Phase 2", summary: "8 working"})
-
-	if lines := m.(scanModel).lines; !strings.Contains(lines[len(lines)-1], "in 1m0s") {
-		t.Errorf("phase line = %q, want an elapsed suffix", lines[len(lines)-1])
+	if v := sm.View(); !strings.Contains(v, "0 / 10") || !strings.Contains(v, "1m0s") {
+		t.Errorf("view = %q, want the bar's count and elapsed time", v)
 	}
 }
 
@@ -176,7 +175,7 @@ func TestPlainProgress(t *testing.T) {
 }
 
 func TestScanModelNodes(t *testing.T) {
-	var m tea.Model = newScanModel(nil, false)
+	var m tea.Model = newScanModel(nil, protoRun{}, false, false, "")
 
 	step := func(msg tea.Msg) { m, _ = m.Update(msg) }
 

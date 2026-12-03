@@ -371,7 +371,7 @@ func writeConsole(w io.Writer, ph phaseResult, r *lipgloss.Renderer, ping bool) 
 		return
 	}
 
-	fmt.Fprintln(w, header(st, ph.run, ping))
+	fmt.Fprintln(w, header(st, ph.run, ping, ""))
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, stats(st, ph, working, col3W(ping, anySpeed(results))))
 	writePicksTable(w, st, working, ping)
@@ -438,12 +438,15 @@ func protoParam(st conStyles, run protoRun) (label, value string) {
 	return "", ""
 }
 
-func header(st conStyles, run protoRun, ping bool) string {
+func header(st conStyles, run protoRun, ping bool, note string) string {
 	divider := st.faint.Render(headerDivider)
 	credit := st.accent.Bold(true).Render("warpscout") + divider +
 		st.dim.Render("Made with ") + st.fail.Render("<3") + st.dim.Render(" by vernette") + divider +
 		st.accent.Render(strings.TrimPrefix(projectURL, "https://"))
 	paramLabel, param := protoParam(st, run)
+	if note != "" {
+		paramLabel += "  " + note
+	}
 	labels := []string{"PROTOCOL", paramLabel, ""}
 	values := []string{st.title.Render(protoName(run)), param, ""}
 	if ping {
@@ -495,26 +498,44 @@ func primaryBlocked(ph phaseResult) bool {
 }
 
 func stats(st conStyles, ph phaseResult, working []endpointResult, w3 int) string {
-	bar := func(s lipgloss.Style, w int) string { return s.Render(strings.Repeat("━", w)) }
-	portsLabel := st.title.Render("PORTS")
-	if primaryBlocked(ph) {
-		portsLabel += st.warn.Render("  primary blocked")
-	}
-	var ports []string
-	for _, p := range shownPorts(ph, working) {
-		ports = append(ports, strconv.Itoa(p))
-	}
-	portsValue := st.violet.Bold(true).Render(truncList(ports, w3))
-	if ph.portsSet != "" {
-		portsValue += st.dim.Render("  set by " + ph.portsSet)
-	}
 	nodes := uniqueSorted(working, func(r endpointResult) string { return r.exit.colo })
-	count := strconv.Itoa(len(nodes))
-	return gridRow(st.title.Render("WORKING"), st.title.Render("NODES"), portsLabel) + "\n" +
+	return statsGrid(st, w3, portsLabel(st, primaryBlocked(ph)),
+		workingCell(st, len(working), len(ph.results)), nodesCell(st, nodes), portsCell(st, shownPorts(ph, working), ph.portsSet, w3))
+}
+
+func statsGrid(st conStyles, w3 int, portsHead, working, nodes, ports string) string {
+	bar := func(s lipgloss.Style, w int) string { return s.Render(strings.Repeat("━", w)) }
+	return gridRow(st.title.Render("WORKING"), st.title.Render("NODES"), portsHead) + "\n" +
 		bar(st.ok, col1W) + " " + bar(st.accent, col2Width()) + " " + bar(st.violet, w3) + "\n" +
-		gridRow(st.ok.Bold(true).Render(strconv.Itoa(len(working)))+st.dim.Render(fmt.Sprintf(" / %d probed", len(ph.results))),
-			st.accent.Bold(true).Render(count)+st.dim.Render("  "+truncList(nodes, col2Width()-len(count)-2)),
-			portsValue)
+		gridRow(working, nodes, ports)
+}
+
+func portsLabel(st conStyles, blocked bool) string {
+	if blocked {
+		return st.title.Render("PORTS") + st.warn.Render("  primary blocked")
+	}
+	return st.title.Render("PORTS")
+}
+
+func workingCell(st conStyles, working, probed int) string {
+	return st.ok.Bold(true).Render(strconv.Itoa(working)) + st.dim.Render(fmt.Sprintf(" / %d probed", probed))
+}
+
+func nodesCell(st conStyles, nodes []string) string {
+	count := strconv.Itoa(len(nodes))
+	return st.accent.Bold(true).Render(count) + st.dim.Render("  "+truncList(nodes, col2Width()-len(count)-2))
+}
+
+func portsCell(st conStyles, ports []int, set string, w3 int) string {
+	var names []string
+	for _, p := range ports {
+		names = append(names, strconv.Itoa(p))
+	}
+	cell := st.violet.Bold(true).Render(truncList(names, w3))
+	if set != "" {
+		cell += st.dim.Render("  set by " + set)
+	}
+	return cell
 }
 
 func consolePicks(working []endpointResult) []endpointResult {

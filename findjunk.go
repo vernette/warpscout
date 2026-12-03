@@ -58,7 +58,7 @@ func runFindJunk(ctx context.Context, opts options, run protoRun, timeout time.D
 			fmt.Fprintln(os.Stderr, errPal.dim(header))
 		}
 
-		ph, err := runScanUI(ctx, cancel, opts, run, expandPools(opts.perSubnet), timeout, header, findJunkQuitHint)
+		ph, err := runScanUI(ctx, cancel, opts, run, expandPools(opts.perSubnet), timeout, fmt.Sprintf("attempt %d", attempt), findJunkQuitHint)
 		if ctx.Err() != nil {
 			break
 		}

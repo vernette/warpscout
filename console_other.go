@@ -9,6 +9,6 @@ const (
 	glyphFail = "✗"
 )
 
-var scanSpinner = spinner.Dot
+var scanSpinner = spinner.MiniDot
 
 func enableVirtualTerminal() {}

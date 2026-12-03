@@ -193,7 +193,8 @@ func runScanCmd(ctx context.Context, opts options) error {
 		if !opts.speed {
 			fmt.Fprintln(os.Stderr, errPal.dim("\n-best-by speed ranks by throughput, so the speedtest phase runs even without -speed"))
 		}
-		runWithUI(opts, cancel, false, "", "q to skip the rest", func(emit emitter) {
+		runWithUI(opts, cancel, ph.run, "", "q to skip the rest", func(emit emitter) {
+			emit(portsMsg{ports: ph.ports, set: ph.portsSet})
 			measureSpeed(ctx, ph, time.Duration(opts.timeoutSec)*time.Second, emit)
 		})
 	}
@@ -255,7 +256,7 @@ func showsSpeed(opts options) bool {
 func measureSpeed(ctx context.Context, ph phaseResult, timeout time.Duration, emit emitter) {
 	picks := speedTargets(ph.results)
 	const label = "Speedtest phase: measuring picked endpoints one at a time"
-	emit(barBeginMsg{label: label, total: len(picks)})
+	emit(barBeginMsg{label: label, total: len(picks), kind: barSpeed})
 
 	prevGC := debug.SetGCPercent(speedGCPercent)
 	defer debug.SetGCPercent(prevGC)
@@ -443,10 +444,10 @@ func printBest(w io.Writer, ph phaseResult) error {
 	return nil
 }
 
-func runScanUI(ctx context.Context, cancel context.CancelFunc, opts options, run protoRun, ips []netip.Addr, timeout time.Duration, header, quitHint string) (phaseResult, error) {
+func runScanUI(ctx context.Context, cancel context.CancelFunc, opts options, run protoRun, ips []netip.Addr, timeout time.Duration, note, quitHint string) (phaseResult, error) {
 	var ph phaseResult
 	var scanErr error
-	if err := runWithUI(opts, cancel, opts.tunPingCheck, header, quitHint, func(emit emitter) {
+	if err := runWithUI(opts, cancel, run, note, quitHint, func(emit emitter) {
 		ph, scanErr = runScan(ctx, opts, run, ips, timeout, emit)
 	}); err != nil {
 		return phaseResult{}, err
@@ -454,7 +455,7 @@ func runScanUI(ctx context.Context, cancel context.CancelFunc, opts options, run
 	return ph, scanErr
 }
 
-func runWithUI(opts options, cancel context.CancelFunc, ping bool, header, quitHint string, work func(emitter)) error {
+func runWithUI(opts options, cancel context.CancelFunc, run protoRun, note, quitHint string, work func(emitter)) error {
 	if opts.streamJSON {
 		work(newJSONStreamEmitter(os.Stdout).emit)
 		return nil
@@ -464,8 +465,8 @@ func runWithUI(opts options, cancel context.CancelFunc, ping bool, header, quitH
 		return nil
 	}
 
-	m := newScanModel(cancel, ping)
-	m.header = header
+	speed := (opts.speed || opts.bestBy == bestKeySpeed) && showsSpeed(opts)
+	m := newScanModel(cancel, run, opts.tunPingCheck, speed, note)
 	m.dropLists = tablesFollow(opts)
 	if quitHint != "" {
 		m.quitHint = quitHint
@@ -544,7 +545,8 @@ func runScan(ctx context.Context, opts options, run protoRun, ips []netip.Addr, 
 	results := make([]endpointResult, len(targets))
 	pings := opts.tunPingCount
 	label := fmt.Sprintf("Phase 2: verifying tunnels (proto=%s)", run.name)
-	emit(barBeginMsg{label: label, total: len(targets)})
+	emit(portsMsg{ports: ports, set: portsSet})
+	emit(barBeginMsg{label: label, total: len(targets), kind: barVerify})
 	work := func(tn tunnel, i int) {
 		defer emit(probedMsg{})
 		ip := targets[i].ip
