@@ -464,7 +464,7 @@ func (m scanModel) renderNodes(limit int) string {
 
 func (m scanModel) renderFeed(limit int) string {
 	st := m.st
-	locW := lipgloss.Width(liveLocation) + colGap
+	locW := lipgloss.Width(liveLocation) + colGap + col2Width() - col2W
 	var b strings.Builder
 	b.WriteString(picksHead(st, locW, m.ping, m.speed) + "\n")
 	if len(m.feed) == 0 {
