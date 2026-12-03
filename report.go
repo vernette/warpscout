@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/lipgloss/table"
 )
 
 var (
@@ -26,7 +25,7 @@ var (
 )
 
 type conStyles struct {
-	title, dim, faint, ok, fail, warn, accent, violet, box, cell lipgloss.Style
+	title, dim, faint, ok, fail, warn, accent, violet, box lipgloss.Style
 }
 
 func newConStyles(r *lipgloss.Renderer) conStyles {
@@ -40,7 +39,6 @@ func newConStyles(r *lipgloss.Renderer) conStyles {
 		accent: r.NewStyle().Foreground(accentColor),
 		violet: r.NewStyle().Foreground(violetColor),
 		box:    r.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(dimColor).Padding(0, 1),
-		cell:   r.NewStyle().Padding(0, 1),
 	}
 }
 
@@ -53,13 +51,12 @@ const (
 	tunPingColW   = 13
 	lossColW      = 6
 	speedColW     = 4
+	nodeColW      = 6
+	colGap        = 2
+	flagW         = 3 // "🇩🇪 " in front of LOCATION under -emoji
 	headerDivider = " · "
-)
-
-const (
-	statusOK = iota
-	statusTorn
-	statusNone
+	highLoss      = 0.2
+	slowMbps      = 20
 )
 
 type endpointResult struct {
@@ -124,20 +121,6 @@ func speedField(s string, show bool) string {
 		return ""
 	}
 	return fmt.Sprintf("%-11s ", s)
-}
-
-func speedCells(r endpointResult, show bool) []string {
-	if !show {
-		return nil
-	}
-	return []string{speedStr(r.speed)}
-}
-
-func speedHeaders(show bool) []string {
-	if !show {
-		return nil
-	}
-	return []string{"SPEED"}
 }
 
 func sortNote(ping bool) string {
@@ -292,13 +275,6 @@ func lessByLossRTT(a, b endpointResult) bool {
 	return a.endpoint < b.endpoint
 }
 
-func lessLossDur(la float32, da time.Duration, lb float32, db time.Duration) bool {
-	if la != lb {
-		return la < lb
-	}
-	return lessDur(da, db)
-}
-
 func lessDur(a, b time.Duration) bool {
 	if (a <= 0) != (b <= 0) {
 		return a > 0
@@ -389,7 +365,6 @@ func writeConsole(w io.Writer, ph phaseResult, r *lipgloss.Renderer, ping bool) 
 	st := newConStyles(r)
 	results := ph.results
 	working := workingSorted(results)
-	torn := tornSorted(results)
 	fmt.Fprintln(w)
 	if len(working) == 0 {
 		fmt.Fprintln(w, st.fail.Render("No working endpoints found."))
@@ -399,15 +374,22 @@ func writeConsole(w io.Writer, ph phaseResult, r *lipgloss.Renderer, ping bool) 
 	fmt.Fprintln(w, header(st, ph.run, ping))
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, stats(st, ph, working, col3W(ping, anySpeed(results))))
-	writePicksTable(w, st, working, torn, ping)
+	writePicksTable(w, st, working, ping)
 }
 
 func fit(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-lipgloss.Width(s)))
 }
 
+func col2Width() int {
+	if showEmoji {
+		return col2W + flagW
+	}
+	return col2W
+}
+
 func gridRow(a, b, c string) string {
-	return strings.TrimRight(fit(a, col1W)+" "+fit(b, col2W)+" "+c, " ")
+	return strings.TrimRight(fit(a, col1W)+" "+fit(b, col2Width())+" "+c, " ")
 }
 
 func col3W(ping, speed bool) int {
@@ -529,118 +511,91 @@ func stats(st conStyles, ph phaseResult, working []endpointResult, w3 int) strin
 	nodes := uniqueSorted(working, func(r endpointResult) string { return r.exit.colo })
 	count := strconv.Itoa(len(nodes))
 	return gridRow(st.title.Render("WORKING"), st.title.Render("NODES"), portsLabel) + "\n" +
-		bar(st.ok, col1W) + " " + bar(st.accent, col2W) + " " + bar(st.violet, w3) + "\n" +
+		bar(st.ok, col1W) + " " + bar(st.accent, col2Width()) + " " + bar(st.violet, w3) + "\n" +
 		gridRow(st.ok.Bold(true).Render(strconv.Itoa(len(working)))+st.dim.Render(fmt.Sprintf(" / %d probed", len(ph.results))),
-			st.accent.Bold(true).Render(count)+st.dim.Render("  "+truncList(nodes, col2W-len(count)-2)),
+			st.accent.Bold(true).Render(count)+st.dim.Render("  "+truncList(nodes, col2Width()-len(count)-2)),
 			portsValue)
 }
 
-type pickRow struct {
-	cells   []string
-	status  int
-	loss    float32
-	latency time.Duration
-	speed   float64
-}
-
-func tunCells(r endpointResult, ping bool) []string {
-	if !ping {
-		return nil
-	}
-	return []string{r.tunPingStr(), r.lossStr()}
-}
-
-func tunHeaders(ping bool) []string {
-	if !ping {
-		return nil
-	}
-	return []string{"TUN PING", "LOSS"}
-}
-
-func metricCols(first, n int) map[int]bool {
-	cols := make(map[int]bool, n)
-	for i := 0; i < n; i++ {
-		cols[first+i] = true
-	}
-	return cols
-}
-
-func writePicksTable(w io.Writer, st conStyles, working, torn []endpointResult, ping bool) {
-	speed := anySpeed(working) || anySpeed(torn)
-	metrics := func(r endpointResult) []string {
-		return append(tunCells(r, ping), speedCells(r, speed)...)
-	}
-
-	var rows []pickRow
+func consolePicks(working []endpointResult) []endpointResult {
+	var picks []endpointResult
 	for _, p := range pools {
-		subnet := p.String()
-		if picks := subnetEndpoints(working, p); len(picks) > 0 {
-			for _, r := range nodePicks(picks) {
-				cells := append([]string{subnet, r.endpoint, r.epPingStr()}, metrics(r)...)
-				cells = append(cells, exitRegion(r.exit), exitColo(r.exit), exitColoLocation(r.exit))
-				rows = append(rows, pickRow{cells, statusOK, r.loss, r.sortPing(), r.speed})
-			}
-			continue
-		}
-		if picks := subnetEndpoints(torn, p); len(picks) > 0 {
-			r := bestByPing(picks)
-			cells := append([]string{subnet, r.endpoint, r.epPingStr()}, metrics(r)...)
-			cells = append(cells, "torn down", "", "")
-			rows = append(rows, pickRow{cells, statusTorn, r.loss, r.sortPing(), r.speed})
-			continue
-		}
-		cells := []string{subnet, "no working endpoints", ""}
-		cells = append(cells, make([]string, len(tunHeaders(ping))+len(speedHeaders(speed)))...)
-		cells = append(cells, "", "", "")
-		rows = append(rows, pickRow{cells, statusNone, 0, 0, 0})
+		picks = append(picks, nodePicks(subnetEndpoints(working, p))...)
 	}
-	// Status first: a subnet with no result carries a synthetic 0% loss, which
-	// would otherwise sort it above a working endpoint that measured any loss.
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].status != rows[j].status {
-			return rows[i].status < rows[j].status
-		}
-		if bestBy == bestKeySpeed && rows[i].speed != rows[j].speed {
-			return rows[i].speed > rows[j].speed
-		}
-		return lessLossDur(rows[i].loss, rows[i].latency, rows[j].loss, rows[j].latency)
-	})
+	sort.Slice(picks, func(i, j int) bool { return lessByLossRTT(picks[i], picks[j]) })
+	return picks
+}
 
-	headers := append([]string{"SUBNET", "ENDPOINT", "ENDPOINT PING"}, tunHeaders(ping)...)
-	headers = append(headers, speedHeaders(speed)...)
-	headers = append(headers, "SEEN AS", "NODE", "NODE LOCATION")
-	accentCols := metricCols(2, 1+len(tunHeaders(ping))+len(speedHeaders(speed)))
+func gridWidth(w3 int) int { return col1W + col2Width() + w3 + 2 }
 
-	fmt.Fprintln(w, "\n"+st.title.Render("Best endpoint per subnet and node ("+bestNote(ping)+")"))
-	t := table.New().
-		Border(lipgloss.RoundedBorder()).
-		BorderStyle(st.dim).
-		Headers(headers...).
-		StyleFunc(func(row, col int) lipgloss.Style {
-			if row == table.HeaderRow {
-				return st.cell.Bold(true)
-			}
-			switch rows[row].status {
-			case statusTorn:
-				return st.cell.Foreground(warnColor)
-			case statusNone:
-				if col == 1 {
-					return st.cell.Foreground(failColor)
-				}
-				return st.cell.Foreground(dimColor)
-			}
-			if col == 1 {
-				return st.cell.Bold(true)
-			}
-			if accentCols[col] {
-				return st.cell.Foreground(accentColor)
-			}
-			return st.cell
-		})
-	for _, pr := range rows {
-		t.Row(pr.cells...)
+func mbpsStr(mbps float64) string {
+	if mbps <= 0 {
+		return "-"
 	}
-	fmt.Fprintln(w, t.Render())
+	return fmt.Sprintf("%.0f", mbps)
+}
+
+func lossStyle(st conStyles, loss float32) lipgloss.Style {
+	switch {
+	case loss == 0:
+		return st.ok
+	case loss < highLoss:
+		return st.warn
+	}
+	return st.fail
+}
+
+func speedStyle(st conStyles, mbps float64) lipgloss.Style {
+	if mbps > 0 && mbps < slowMbps {
+		return st.warn
+	}
+	return lipgloss.Style{}
+}
+
+func metricHeads(ping, speed bool) string {
+	h := fit("ENDPOINT PING", epPingColW)
+	if ping {
+		h += fit("TUNNEL PING", tunPingColW) + fit("LOSS", lossColW)
+	}
+	if speed {
+		h += "Mbps"
+	}
+	return h
+}
+
+func metricCells(st conStyles, r endpointResult, ping, speed bool) string {
+	m := fit(r.epPingStr(), epPingColW)
+	if ping {
+		m += fit(r.tunPingStr(), tunPingColW) + fit(lossStyle(st, r.loss).Render(r.lossStr()), lossColW)
+	}
+	if speed {
+		m += speedStyle(st, r.speed).Render(mbpsStr(r.speed))
+	}
+	return m
+}
+
+func writePicksTable(w io.Writer, st conStyles, working []endpointResult, ping bool) {
+	speed := anySpeed(working)
+	picks := consolePicks(working)
+	locW := lipgloss.Width("LOCATION")
+	for _, r := range picks {
+		locW = max(locW, lipgloss.Width(exitColoLocation(r.exit)))
+	}
+	locW += colGap
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, gridRow(st.dim.Render("ENDPOINT"),
+		st.dim.Render(fit("NODE", nodeColW)+fit("LOCATION", locW)+"SEEN AS"),
+		st.dim.Render(metricHeads(ping, speed))))
+	fmt.Fprintln(w, st.faint.Render(strings.Repeat("─", gridWidth(col3W(ping, speed)))))
+	for i, r := range picks {
+		addr := st.title
+		if i == 0 {
+			addr = st.accent.Bold(true)
+		}
+		fmt.Fprintln(w, gridRow(addr.Render(r.endpoint),
+			st.title.Render(fit(exitColo(r.exit), nodeColW))+st.dim.Render(fit(exitColoLocation(r.exit), locW))+st.title.Render(exitRegion(r.exit)),
+			metricCells(st, r, ping, speed)))
+	}
 }
 
 func uniqueSorted(working []endpointResult, key func(endpointResult) string) []string {
@@ -693,10 +648,8 @@ func speedTargets(results []endpointResult) []endpointResult {
 			out = append(out, r)
 		}
 	}
-	for _, p := range pools {
-		for _, r := range nodePicks(subnetEndpoints(working, p)) {
-			add(r)
-		}
+	for _, r := range consolePicks(working) {
+		add(r)
 	}
 	for _, r := range nodePicks(working) {
 		add(r)
