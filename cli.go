@@ -28,7 +28,7 @@ var commands = []command{
 			"  - Phase 2 verifies each endpoint's real exit colo through a WARP tunnel",
 			"",
 			"Working endpoints are reported grouped per subnet. ENDPOINT PING is the ICMP",
-			"ping to the endpoint address; -tun-ping adds TUN PING, measured inside the tunnel.",
+			"ping to the endpoint address; -tun-ping adds TUNNEL PING, measured inside the tunnel.",
 			"Needs a WARP account: run \"warpscout register\" first.",
 			"",
 			"-proto masque scans Cloudflare's MASQUE service instead: it has no endpoint",

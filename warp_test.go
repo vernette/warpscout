@@ -1412,7 +1412,7 @@ func TestReportSpeedColumn(t *testing.T) {
 
 	var withSpeed bytes.Buffer
 	writeRows(&withSpeed, []endpointResult{r}, false, true)
-	for _, want := range []string{"SPEED", "42.5 Mbps"} {
+	for _, want := range []string{"Mbps", " 42 "} {
 		if !strings.Contains(withSpeed.String(), want) {
 			t.Errorf("-speed report is missing %q:\n%s", want, withSpeed.String())
 		}
@@ -1420,7 +1420,7 @@ func TestReportSpeedColumn(t *testing.T) {
 
 	var noSpeed bytes.Buffer
 	writeRows(&noSpeed, []endpointResult{r}, false, false)
-	if strings.Contains(noSpeed.String(), "SPEED") || strings.Contains(noSpeed.String(), "42.5") {
+	if strings.Contains(noSpeed.String(), "Mbps") || strings.Contains(noSpeed.String(), " 42 ") {
 		t.Errorf("report without -speed leaks the column:\n%s", noSpeed.String())
 	}
 }
@@ -1633,7 +1633,7 @@ func TestReportPingColumns(t *testing.T) {
 
 	var withPing bytes.Buffer
 	writeRows(&withPing, []endpointResult{r}, true, false)
-	for _, want := range []string{"ENDPOINT PING", "TUN PING", "LOSS", "30ms", "90ms", "10%"} {
+	for _, want := range []string{"ENDPOINT PING", "TUNNEL PING", "LOSS", "30ms", "90ms", "10%"} {
 		if !strings.Contains(withPing.String(), want) {
 			t.Errorf("-tun-ping report is missing %q:\n%s", want, withPing.String())
 		}
@@ -1641,7 +1641,7 @@ func TestReportPingColumns(t *testing.T) {
 
 	var noPing bytes.Buffer
 	writeRows(&noPing, []endpointResult{r}, false, false)
-	for _, unwanted := range []string{"TUN PING", "LOSS", "90ms", "10%"} {
+	for _, unwanted := range []string{"TUNNEL PING", "LOSS", "90ms", "10%"} {
 		if strings.Contains(noPing.String(), unwanted) {
 			t.Errorf("report without -tun-ping leaks %q:\n%s", unwanted, noPing.String())
 		}

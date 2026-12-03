@@ -93,7 +93,7 @@ func tunFields(tunPing, loss string, ping bool) string {
 	if !ping {
 		return ""
 	}
-	return fmt.Sprintf("%-9s %-6s ", tunPing, loss)
+	return fmt.Sprintf("%-11s %-6s ", tunPing, loss)
 }
 
 func tunFieldsOf(r endpointResult, ping bool) string {
@@ -120,7 +120,7 @@ func speedField(s string, show bool) string {
 	if !show {
 		return ""
 	}
-	return fmt.Sprintf("%-11s ", s)
+	return fmt.Sprintf("%-5s ", s)
 }
 
 func sortNote(ping bool) string {
@@ -293,8 +293,8 @@ func bestByPing(picks []endpointResult) endpointResult {
 }
 
 const (
-	reportRowFmt   = "%-22s %-13s %s%s%-10s %-6s %s\n"
-	nodePickRowFmt = "%-6s %-22s %-13s %s%s%-10s %s\n"
+	// LOCATION last: it is the one field with spaces, so awk can take $1..$N before it.
+	reportRowFmt = "%-22s %-5s %-8s %-13s %s%s%s\n"
 )
 
 func writeHeader(w io.Writer, working, probed int, ping, speed bool) {
@@ -307,17 +307,17 @@ func writeHeader(w io.Writer, working, probed int, ping, speed bool) {
 		fmt.Fprintln(w, "# ENDPOINT PING = ICMP ping to the endpoint address from this host, no tunnel involved")
 	}
 	if ping {
-		fmt.Fprintf(w, "# TUN PING / LOSS = RTT and packet loss measured inside the tunnel, to %s\n", pingTargetLabel())
+		fmt.Fprintf(w, "# TUNNEL PING / LOSS = RTT and packet loss measured inside the tunnel, to %s\n", pingTargetLabel())
 	}
 	if speed {
 		note := "the ordering does not depend on it"
 		if bestBy == bestKeySpeed {
 			note = "only the endpoints the tables pick are measured, so the rest sort last"
 		}
-		fmt.Fprintf(w, "# SPEED = download throughput measured inside the tunnel; %s\n", note)
+		fmt.Fprintf(w, "# Mbps = download throughput measured inside the tunnel; %s\n", note)
 	}
 	fmt.Fprintln(w, "# SEEN AS = region external services see through the tunnel")
-	fmt.Fprintln(w, "# NODE / NODE LOCATION = Cloudflare WARP edge node the tunnel landed on, and where it sits")
+	fmt.Fprintln(w, "# NODE / LOCATION = Cloudflare WARP edge node the tunnel landed on, and where it sits")
 	fmt.Fprintln(w, "# One /24 pool can land on several different nodes - NODE is per endpoint, not per subnet")
 }
 
@@ -345,9 +345,9 @@ func writeFullReport(w io.Writer, results []endpointResult, ping bool) {
 }
 
 func writeRows(w io.Writer, results []endpointResult, ping, speed bool) {
-	fmt.Fprintf(w, reportRowFmt, "ENDPOINT", "ENDPOINT PING", tunFields("TUN PING", "LOSS", ping), speedField("SPEED", speed), "SEEN AS", "NODE", "NODE LOCATION")
+	fmt.Fprintf(w, reportRowFmt, "ENDPOINT", "NODE", "SEEN AS", "ENDPOINT PING", tunFields("TUNNEL PING", "LOSS", ping), speedField("Mbps", speed), "LOCATION")
 	for _, r := range results {
-		fmt.Fprintf(w, reportRowFmt, r.endpoint, r.epPingStr(), tunFieldsOf(r, ping), speedField(speedStr(r.speed), speed), exitRegion(r.exit), exitColo(r.exit), exitColoLocation(r.exit))
+		fmt.Fprintf(w, reportRowFmt, r.endpoint, exitColo(r.exit), exitRegion(r.exit), r.epPingStr(), tunFieldsOf(r, ping), speedField(mbpsStr(r.speed), speed), exitColoLocation(r.exit))
 	}
 }
 
@@ -697,10 +697,7 @@ func speedTargets(results []endpointResult) []endpointResult {
 func writeNodePicks(w io.Writer, working []endpointResult, ping, speed bool) {
 	picks := nodePicks(working)
 	fmt.Fprintf(w, "\n# Best endpoint per node (%s)\n", bestNote(ping))
-	fmt.Fprintf(w, nodePickRowFmt, "NODE", "ENDPOINT", "ENDPOINT PING", tunFields("TUN PING", "LOSS", ping), speedField("SPEED", speed), "SEEN AS", "NODE LOCATION")
-	for _, r := range picks {
-		fmt.Fprintf(w, nodePickRowFmt, exitColo(r.exit), r.endpoint, r.epPingStr(), tunFieldsOf(r, ping), speedField(speedStr(r.speed), speed), exitRegion(r.exit), exitColoLocation(r.exit))
-	}
+	writeRows(w, picks, ping, speed)
 }
 
 type phaseResult struct {

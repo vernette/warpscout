@@ -305,7 +305,7 @@ func preferV4(ips []string) string {
 }
 
 // The netstack resolver is a separate knob from the ping destination: -ping-target
-// moves what TUN PING measures to, not where the tunnel resolves names.
+// moves what TUNNEL PING measures to, not where the tunnel resolves names.
 const tunnelDNS = "1.1.1.1"
 
 // pingTarget is set from -ping-target (flags.go) before any tunnel runs and may be
