@@ -162,6 +162,10 @@ func renderConfFor(o options, endpoint string, run protoRun) ([]byte, error) {
 	switch o.confType {
 	case confTypeMihomo, confTypeMihomoJSON:
 		return renderMihomoConf(o, endpoint, run)
+	case confTypeXray:
+		return renderProxiesJSON(o, endpoint, run, xrayOutbound, xrayDialVia)
+	case confTypeSingBox:
+		return renderProxiesJSON(o, endpoint, run, singBoxEndpoint, singBoxDialVia)
 	}
 	if run.isMASQUE() {
 		return renderMasqueConf(endpoint, run.isH2())
@@ -173,12 +177,27 @@ const (
 	confTypeNative     = "native"
 	confTypeMihomo     = "mihomo"
 	confTypeMihomoJSON = "mihomo-json"
+	confTypeXray       = "xray"
+	confTypeSingBox    = "sing-box"
 )
 
-var confTypes = []string{confTypeNative, confTypeMihomo, confTypeMihomoJSON}
+var confTypes = []string{confTypeNative, confTypeMihomo, confTypeMihomoJSON, confTypeXray, confTypeSingBox}
 
-func isMihomo(confType string) bool {
-	return confType == confTypeMihomo || confType == confTypeMihomoJSON
+var chainFields = map[string]string{
+	confTypeMihomo:     "dialer-proxy",
+	confTypeMihomoJSON: "dialer-proxy",
+	confTypeXray:       "dialerProxy",
+	confTypeSingBox:    "detour",
+}
+
+func xrayNote(run protoRun) string {
+	if run.isMASQUE() {
+		return "MASQUE needs Xray-core v26.10.21 or newer"
+	}
+	if run.isAWG() || (outer != nil && outer.run.isAWG()) {
+		return "the amneziawg outbound only runs in 3x-ui, plain Xray has no AmneziaWG"
+	}
+	return ""
 }
 
 const (
@@ -230,7 +249,7 @@ func mihomoAddr(v4, v6 string, ipv6 bool) kv {
 	return kv{"ip", v4}
 }
 
-// mihomo lists proxies by name, so several warpscout configs pasted into one
+// mihomo, xray and sing-box all key proxies by name, so several warpscout configs pasted into one
 // file have to differ by protocol. The endpoint address stays out of it: the run
 // already picked the single best one, and the name would go stale on the next scan.
 func proxyName(run protoRun) string {
@@ -268,6 +287,14 @@ func renderMihomoConf(o options, endpoint string, run protoRun) ([]byte, error) 
 		writeYAML(&b, p, "  ", "- ")
 	}
 	return []byte(b.String()), nil
+}
+
+func renderProxiesJSON(o options, endpoint string, run protoRun, build proxyBuilder, via dialVia) ([]byte, error) {
+	proxies, err := confProxies(o, endpoint, run, build, via)
+	if err != nil {
+		return nil, err
+	}
+	return proxiesJSON(proxies)
 }
 
 type proxyBuilder func(o options, name, endpoint string, run protoRun, mtu int, dns []string) ([]kv, error)
@@ -530,6 +557,129 @@ func mihomoPeer(run protoRun, ipv6 bool, host string, port int) ([]kv, error) {
 }
 
 var errNoMasqueDevice = errors.New("no MASQUE device in the account file")
+
+func xrayOutbound(o options, name, endpoint string, run protoRun, mtu int, dns []string) ([]kv, error) {
+	if run.isMASQUE() {
+		return xrayMasque(o, name, endpoint, run, dns)
+	}
+	if mtu == 0 {
+		mtu = tunnelMTU
+	}
+	peer := []kv{
+		{"publicKey", warpPublicKey},
+		{"endpoint", endpoint},
+		{"allowedIPs", []string{allowedIPs(o.ipv6)}},
+		{"keepAlive", keepalive},
+	}
+	if !run.isAWG() {
+		s := []kv{
+			{"secretKey", warpPrivateKey},
+			{"address", []string{ifaceAddress(o.ipv6)}},
+			{"peers", [][]kv{peer}},
+			{"mtu", mtu},
+		}
+		if len(dns) > 0 {
+			s = append(s, kv{"remoteDNS", dns})
+		}
+		return []kv{{"tag", quoted(name)}, {"protocol", "wireguard"}, {"settings", s}}, nil
+	}
+
+	// 3x-ui's own outbound, run by the panel beside Xray. Its form defaults
+	// s1-s4 and h1-h4 to values WARP rejects and turns cookies off, so every
+	// field WARP depends on is written out.
+	s := []kv{
+		{"mtu", mtu},
+		{"secretKey", warpPrivateKey},
+		{"address", []string{ifaceAddress(o.ipv6)}},
+		{"jc", awgJc}, {"jmin", awgJmin}, {"jmax", awgJmax},
+		{"s1", 0}, {"s2", 0}, {"s3", 0}, {"s4", 0},
+		{"h1", "1"}, {"h2", "2"}, {"h3", "3"}, {"h4", "4"},
+	}
+	if awgI1 != "" {
+		s = append(s, kv{"i1", awgI1})
+	}
+	if run.isAWG31() {
+		for _, r := range awg31Ranges {
+			if r.value != "" {
+				s = append(s, kv{strings.ToLower(r.conf[:1]) + r.conf[1:], r.value})
+			}
+		}
+	}
+	s = append(s,
+		kv{"randomTrailers", run.isAWG31() && awgRandomTrailers},
+		kv{"disableCookies", run.isAWG31() && awgDisableCookies},
+		kv{"peers", [][]kv{peer}},
+	)
+	return []kv{{"tag", quoted(name)}, {"protocol", "amneziawg"}, {"settings", s}}, nil
+}
+
+func xrayMasque(o options, name, endpoint string, run protoRun, dns []string) ([]kv, error) {
+	if masqueAcct == nil {
+		return nil, errNoMasqueDevice
+	}
+	host, port, err := splitEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	addr := masqueAcct.IPv4
+	if o.ipv6 {
+		addr = masqueAcct.IPv6
+	}
+	// Xray picks HTTP/2 only when alpn names h2 and not h3.
+	alpn := "h3"
+	if run.isH2() {
+		alpn = "h2"
+	}
+	s := []kv{{"address", host}, {"port", port}}
+	if len(dns) > 0 {
+		s = append(s, kv{"remoteDNS", dns})
+	}
+	stream := []kv{
+		{"method", "masque"},
+		{"security", "tls"},
+		{"tlsSettings", []kv{{"serverName", masqueSNI}, {"alpn", []string{alpn}}}},
+		{"masqueSettings", []kv{{"warp", []kv{
+			{"privateKey", masqueAcct.PrivateKey},
+			{"publicKey", masqueAcct.PeerPublicKey},
+			{"address", []string{addr}},
+		}}}},
+	}
+	return []kv{{"tag", quoted(name)}, {"protocol", "masque"}, {"settings", s}, {"streamSettings", stream}}, nil
+}
+
+func xrayDialVia(inner []kv, outerName string) []kv {
+	return append(inner, kv{"streamSettings", []kv{{"sockopt", []kv{{"dialerProxy", quoted(outerName)}}}}})
+}
+
+// sing-box takes resolvers in its own dns section, not on the endpoint.
+func singBoxEndpoint(o options, name, endpoint string, run protoRun, mtu int, _ []string) ([]kv, error) {
+	host, port, err := splitEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	if mtu == 0 {
+		mtu = tunnelMTU
+	}
+	peer := []kv{
+		{"address", host},
+		{"port", port},
+		{"public_key", warpPublicKey},
+		{"allowed_ips", []string{allowedIPs(o.ipv6)}},
+		{"persistent_keepalive_interval", keepalive},
+	}
+	return []kv{
+		{"type", "wireguard"},
+		{"tag", quoted(name)},
+		{"mtu", mtu},
+		{"address", []string{ifaceAddress(o.ipv6)}},
+		{"private_key", warpPrivateKey},
+		{"peers", [][]kv{peer}},
+	}, nil
+}
+
+func singBoxDialVia(inner []kv, outerName string) []kv {
+	return append(inner, kv{"detour", quoted(outerName)})
+}
 
 func pemBody(key string) (string, error) {
 	block, _ := pem.Decode([]byte(key))

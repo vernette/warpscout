@@ -668,6 +668,137 @@ func TestRenderMihomoJSONChained(t *testing.T) {
 	}
 }
 
+func renderJSONProxies(t *testing.T, o options, endpoint string, run protoRun) []map[string]any {
+	t.Helper()
+	conf, err := renderConfFor(o, endpoint, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxies []map[string]any
+	if err := json.Unmarshal(conf, &proxies); err != nil {
+		t.Fatalf("%v:\n%s", err, conf)
+	}
+	return proxies
+}
+
+func field(m map[string]any, path ...string) any {
+	var v any = m
+	for _, k := range path {
+		v = v.(map[string]any)[k]
+	}
+	return v
+}
+
+func TestRenderXrayWG(t *testing.T) {
+	p := renderJSONProxies(t, options{confType: confTypeXray}, "188.114.98.5:2408", protoRun{kindWG, protoWG})[0]
+	if p["protocol"] != "wireguard" || p["tag"] != "WG WARP" {
+		t.Errorf("outbound head wrong: %v", p)
+	}
+	s := p["settings"].(map[string]any)
+	if s["secretKey"] != warpPrivateKey || s["mtu"] != float64(tunnelMTU) {
+		t.Errorf("settings wrong: %v", s)
+	}
+	if fmt.Sprint(s["address"]) != "["+warpAddress+"/32]" || fmt.Sprint(s["remoteDNS"]) != "[1.1.1.1 1.0.0.1]" {
+		t.Errorf("address or remoteDNS wrong: %v", s)
+	}
+	peer := s["peers"].([]any)[0].(map[string]any)
+	if peer["endpoint"] != "188.114.98.5:2408" || peer["publicKey"] != warpPublicKey || peer["keepAlive"] != float64(keepalive) {
+		t.Errorf("peer wrong: %v", peer)
+	}
+}
+
+// 3x-ui's form defaults would break WARP, so every one of these must be explicit.
+func TestRenderXrayAWG(t *testing.T) {
+	s := renderJSONProxies(t, options{confType: confTypeXray}, "188.114.98.5:2408", protoRun{kindAWG, protoAWG})[0]["settings"].(map[string]any)
+	for k, want := range map[string]any{
+		"s1": float64(0), "s2": float64(0), "s3": float64(0), "s4": float64(0),
+		"h1": "1", "h2": "2", "h3": "3", "h4": "4",
+		"jc": float64(awgJc), "disableCookies": false, "randomTrailers": false,
+	} {
+		if s[k] != want {
+			t.Errorf("%s = %#v, want %#v", k, s[k], want)
+		}
+	}
+	if _, ok := s["contentPaddingAddition"]; ok {
+		t.Error("plain awg must not carry 3.1 fields")
+	}
+
+	s = renderJSONProxies(t, options{confType: confTypeXray}, "188.114.98.5:2408", protoRun{kindAWG31, protoAWG31})[0]["settings"].(map[string]any)
+	if s["contentPaddingAddition"] != awg31DefaultPadding || s["randomTrailers"] != awgRandomTrailers {
+		t.Errorf("awg31 fields wrong: %v", s)
+	}
+}
+
+func TestRenderXrayMasque(t *testing.T) {
+	saved := masqueAcct
+	defer func() { masqueAcct = saved }()
+	masqueAcct = &masqueAccount{PrivateKey: "cHJpdg==", PeerPublicKey: "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n", IPv4: "172.16.0.2", IPv6: "2606:4700:110:1::2"}
+
+	for _, tc := range []struct {
+		run  protoRun
+		alpn string
+	}{{protoRun{kindMASQUE, protoMASQUE}, "[h3]"}, {protoRun{kindMASQUEH2, protoMASQUEH2}, "[h2]"}} {
+		p := renderJSONProxies(t, options{confType: confTypeXray}, "162.159.198.2:443", tc.run)[0]
+		if p["protocol"] != "masque" || field(p, "settings", "address") != "162.159.198.2" || field(p, "settings", "port") != float64(443) {
+			t.Errorf("%s: outbound wrong: %v", tc.run.name, p)
+		}
+		if field(p, "streamSettings", "method") != "masque" || field(p, "streamSettings", "tlsSettings", "serverName") != masqueSNI {
+			t.Errorf("%s: stream wrong: %v", tc.run.name, p["streamSettings"])
+		}
+		if got := fmt.Sprint(field(p, "streamSettings", "tlsSettings", "alpn")); got != tc.alpn {
+			t.Errorf("%s: alpn = %s, want %s", tc.run.name, got, tc.alpn)
+		}
+		warp := field(p, "streamSettings", "masqueSettings", "warp").(map[string]any)
+		if warp["privateKey"] != masqueAcct.PrivateKey || warp["publicKey"] != masqueAcct.PeerPublicKey || fmt.Sprint(warp["address"]) != "[172.16.0.2]" {
+			t.Errorf("%s: warp wrong: %v", tc.run.name, warp)
+		}
+	}
+
+	p := renderJSONProxies(t, options{confType: confTypeXray, ipv6: true}, "[2606:4700:102::2]:443", protoRun{kindMASQUE, protoMASQUE})[0]
+	if field(p, "settings", "address") != "2606:4700:102::2" || fmt.Sprint(field(p, "streamSettings", "masqueSettings", "warp", "address")) != "[2606:4700:110:1::2]" {
+		t.Errorf("-6 masque wrong: %v", p)
+	}
+}
+
+func TestRenderXrayChained(t *testing.T) {
+	outerAcct = &account{PrivateKey: "outerPriv=", PeerPublicKey: "outerPub=", IPv4: "172.16.0.9"}
+	outer = &nest{run: protoRun{kindAWG, protoAWG}, endpoint: "188.114.97.177:2408", label: "188.114.97.177:2408 (awg)"}
+	defer func() { outer, outerAcct = nil, nil }()
+
+	proxies := renderJSONProxies(t, options{confType: confTypeXray}, "8.47.69.130:2408", protoRun{kindWG, protoWG})
+	if len(proxies) != 2 {
+		t.Fatalf("got %d outbounds, want 2", len(proxies))
+	}
+	if proxies[0]["protocol"] != "amneziawg" || field(proxies[0], "settings", "secretKey") != "outerPriv=" {
+		t.Errorf("outer wrong: %v", proxies[0])
+	}
+	if field(proxies[1], "streamSettings", "sockopt", "dialerProxy") != "AWG WARP OUTER" {
+		t.Errorf("the inner outbound must dial through the outer one: %v", proxies[1])
+	}
+	if field(proxies[1], "settings", "mtu") != float64(tunnelMTU-nestedOverhead) {
+		t.Errorf("inner mtu wrong: %v", proxies[1]["settings"])
+	}
+}
+
+func TestRenderSingBox(t *testing.T) {
+	p := renderJSONProxies(t, options{confType: confTypeSingBox, ipv6: true}, "[2606:4700:d0::1]:2408", protoRun{kindWG, protoWG})[0]
+	if p["type"] != "wireguard" || p["private_key"] != warpPrivateKey || fmt.Sprint(p["address"]) != "["+warpAddressV6+"/128]" {
+		t.Errorf("endpoint wrong: %v", p)
+	}
+	peer := p["peers"].([]any)[0].(map[string]any)
+	if peer["address"] != "2606:4700:d0::1" || peer["port"] != float64(2408) || fmt.Sprint(peer["allowed_ips"]) != "[::/0]" {
+		t.Errorf("peer wrong: %v", peer)
+	}
+
+	outerAcct = &account{PrivateKey: "outerPriv=", PeerPublicKey: "outerPub=", IPv4: "172.16.0.9"}
+	outer = &nest{run: protoRun{kindWG, protoWG}, endpoint: "188.114.97.177:2408", label: "188.114.97.177:2408 (wg)"}
+	defer func() { outer, outerAcct = nil, nil }()
+	proxies := renderJSONProxies(t, options{confType: confTypeSingBox}, "8.47.69.130:2408", protoRun{kindWG, protoWG})
+	if len(proxies) != 2 || proxies[1]["detour"] != "WG WARP OUTER" {
+		t.Errorf("the inner endpoint must detour through the outer one: %v", proxies)
+	}
+}
+
 // The proxy name has to name the protocol and nothing else: several configs land
 // in one mihomo file, and an address in the name goes stale on the next scan.
 func TestMihomoName(t *testing.T) {

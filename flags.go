@@ -132,7 +132,7 @@ var (
 		{"o", "output", "FILE", "full per-endpoint report file (default warpscout-report-<timestamp>.txt)"},
 		{"", "no-report", "", "skip the report file entirely (overrides -o)"},
 		{"", "conf", "FILE", "write a ready-to-import config for the best endpoint (\"-\" prints it instead)"},
-		{"", "conf-type", "KIND", "format of -conf: native (wg/awg .conf, usque config.json), mihomo or mihomo-json"},
+		{"", "conf-type", "KIND", "format of -conf: native (wg/awg .conf, usque config.json), mihomo, mihomo-json, xray (awg: 3x-ui only) or sing-box (wg only)"},
 		{"", "table-off", "", "add \"Table = off\" to the generated config: bring the interface up without touching routes"},
 		{"", "mtu", "N", "set MTU in the generated config (default: leave the line out)"},
 		{"", "dns", "LIST", "DNS servers in the generated config: comma-separated (default: Cloudflare, following -6)"},
@@ -688,8 +688,36 @@ func validateConfType(o options) {
 		fmt.Fprintln(os.Stderr, "-conf-type needs -conf FILE")
 		os.Exit(2)
 	}
-	if o.tableOff && isMihomo(o.confType) {
+	if o.tableOff && o.confType != confTypeNative {
 		fmt.Fprintf(os.Stderr, "-table-off does not apply to -conf-type %s: the client owns the routes\n", o.confType)
+		os.Exit(2)
+	}
+	if o.confType == confTypeXray && o.through != "" && isAWGName(o.innerProto) {
+		fmt.Fprintf(os.Stderr, "-conf-type xray cannot chain an inner %s tunnel: 3x-ui runs it outside Xray, where nothing dials it through the outer one; use -inner-proto %s\n", o.innerProto, protoWG)
+		os.Exit(2)
+	}
+	if o.confType == confTypeSingBox {
+		validateSingBox(o)
+	}
+}
+
+func validateSingBox(o options) {
+	protos := []string{o.proto}
+	if o.through != "" {
+		protos = append(protos, o.innerProto)
+	}
+	for _, p := range protos {
+		if isAWGName(p) {
+			fmt.Fprintf(os.Stderr, "-conf-type sing-box has no %s: sing-box itself has no AmneziaWG, only its forks do\n", p)
+			os.Exit(2)
+		}
+		if p == protoMASQUE || p == protoMASQUEH2 {
+			fmt.Fprintf(os.Stderr, "-conf-type sing-box has no %s yet: it comes once sing-box's MASQUE client leaves alpha\n", p)
+			os.Exit(2)
+		}
+	}
+	if o.dns != "" {
+		fmt.Fprintln(os.Stderr, "-dns does not apply to -conf-type sing-box: resolvers go into its own dns section")
 		os.Exit(2)
 	}
 }
