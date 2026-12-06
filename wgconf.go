@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -85,11 +86,7 @@ func renderIface(o options, endpoint string, run protoRun) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "[Interface]\n")
-	if o.ipv6 {
-		fmt.Fprintf(&b, "Address = %s/128\n", warpAddressV6)
-	} else {
-		fmt.Fprintf(&b, "Address = %s/32\n", warpAddress)
-	}
+	fmt.Fprintf(&b, "Address = %s\n", ifaceAddress(o.ipv6))
 	fmt.Fprintf(&b, "PrivateKey = %s\n", warpPrivateKey)
 	if dns := confDNS(o); dns != "" {
 		fmt.Fprintf(&b, "DNS = %s\n", dns)
@@ -131,6 +128,13 @@ func renderIface(o options, endpoint string, run protoRun) string {
 	return b.String()
 }
 
+func ifaceAddress(ipv6 bool) string {
+	if ipv6 {
+		return warpAddressV6 + "/128"
+	}
+	return warpAddress + "/32"
+}
+
 // Routing a family the interface carries no address for only blackholes it, so
 // AllowedIPs follows -6 the same way Address does.
 func allowedIPs(ipv6 bool) string {
@@ -155,7 +159,8 @@ func writeConf(o options, endpoint string, run protoRun) error {
 }
 
 func renderConfFor(o options, endpoint string, run protoRun) ([]byte, error) {
-	if isMihomo(o.confType) {
+	switch o.confType {
+	case confTypeMihomo, confTypeMihomoJSON:
 		return renderMihomoConf(o, endpoint, run)
 	}
 	if run.isMASQUE() {
@@ -228,7 +233,7 @@ func mihomoAddr(v4, v6 string, ipv6 bool) kv {
 // mihomo lists proxies by name, so several warpscout configs pasted into one
 // file have to differ by protocol. The endpoint address stays out of it: the run
 // already picked the single best one, and the name would go stale on the next scan.
-func mihomoName(run protoRun) string {
+func proxyName(run protoRun) string {
 	switch run.kind {
 	case kindAWG:
 		return "AWG WARP"
@@ -244,17 +249,17 @@ func mihomoName(run protoRun) string {
 // naming them is the only place the config says it is one ("AWG WARP OUTER" plus
 // "WG WARP-in-WARP", against a plain run's bare "WG WARP").
 const (
-	mihomoOuterSuffix = " OUTER"
-	mihomoChainSuffix = "-in-WARP"
+	outerSuffix = " OUTER"
+	chainSuffix = "-in-WARP"
 )
 
 func renderMihomoConf(o options, endpoint string, run protoRun) ([]byte, error) {
-	proxies, err := mihomoProxies(o, endpoint, run)
+	proxies, err := confProxies(o, endpoint, run, mihomoProxy, mihomoDialVia)
 	if err != nil {
 		return nil, err
 	}
 	if o.confType == confTypeMihomoJSON {
-		return mihomoJSON(proxies)
+		return proxiesJSON(proxies)
 	}
 
 	var b strings.Builder
@@ -265,9 +270,17 @@ func renderMihomoConf(o options, endpoint string, run protoRun) ([]byte, error) 
 	return []byte(b.String()), nil
 }
 
-func mihomoProxies(o options, endpoint string, run protoRun) ([][]kv, error) {
+type proxyBuilder func(o options, name, endpoint string, run protoRun, mtu int, dns []string) ([]kv, error)
+
+type dialVia func(inner []kv, outerName string) []kv
+
+func mihomoDialVia(inner []kv, outerName string) []kv {
+	return append(inner, kv{"dialer-proxy", quoted(outerName)})
+}
+
+func confProxies(o options, endpoint string, run protoRun, build proxyBuilder, via dialVia) ([][]kv, error) {
 	if outer == nil {
-		p, err := mihomoProxy(o, mihomoName(run), endpoint, run, o.mtu, confDNSList(o))
+		p, err := build(o, proxyName(run), endpoint, run, o.mtu, confDNSList(o))
 		if err != nil {
 			return nil, err
 		}
@@ -277,22 +290,22 @@ func mihomoProxies(o options, endpoint string, run protoRun) ([][]kv, error) {
 	// mihomo expresses the chain itself: the outer tunnel is a proxy of its own
 	// and the inner one dials through it. The outer carries no DNS - it is only
 	// the carrier, and the resolvers belong at the end of the chain.
-	outerName := mihomoName(outer.run) + mihomoOuterSuffix
+	outerName := proxyName(outer.run) + outerSuffix
 	var op []kv
 	err := withOuterKeys(func() error {
 		var err error
-		op, err = mihomoProxy(o, outerName, outer.endpoint, outer.run, o.mtu, nil)
+		op, err = build(o, outerName, outer.endpoint, outer.run, o.mtu, nil)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	inner, err := mihomoProxy(o, mihomoName(run)+mihomoChainSuffix, endpoint, run, nestedMTU(o.mtu), confDNSList(o))
+	inner, err := build(o, proxyName(run)+chainSuffix, endpoint, run, nestedMTU(o.mtu), confDNSList(o))
 	if err != nil {
 		return nil, err
 	}
-	return [][]kv{op, append(inner, kv{"dialer-proxy", quoted(outerName)})}, nil
+	return [][]kv{op, via(inner, outerName)}, nil
 }
 
 // The list-of-maps case wants "- " on the first key of each item and blanks
@@ -332,7 +345,7 @@ func yamlScalar(v any) string {
 // Go maps have no order, so the JSON is written from the same []kv the YAML is
 // rather than through map[string]any: the fields come out in the order
 // mihomoProxy builds them, the same one -conf-type mihomo prints.
-func mihomoJSON(proxies [][]kv) ([]byte, error) {
+func proxiesJSON(proxies [][]kv) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString("[\n  ")
 	for i, p := range proxies {
@@ -413,14 +426,22 @@ func nestedMTU(mtu int) int {
 	return mtu - nestedOverhead
 }
 
-func mihomoProxy(o options, name, endpoint string, run protoRun, mtu int, dns []string) ([]kv, error) {
+func splitEndpoint(endpoint string) (string, int, error) {
 	host, portStr, err := net.SplitHostPort(endpoint)
 	if err != nil {
-		return nil, fmt.Errorf("endpoint %q: %w", endpoint, err)
+		return "", 0, fmt.Errorf("endpoint %q: %w", endpoint, err)
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
-		return nil, fmt.Errorf("endpoint %q: %w", endpoint, err)
+		return "", 0, fmt.Errorf("endpoint %q: %w", endpoint, err)
+	}
+	return host, port, nil
+}
+
+func mihomoProxy(o options, name, endpoint string, run protoRun, mtu int, dns []string) ([]kv, error) {
+	host, port, err := splitEndpoint(endpoint)
+	if err != nil {
+		return nil, err
 	}
 
 	p, err := mihomoPeer(run, o.ipv6, host, port)
@@ -441,7 +462,7 @@ func mihomoProxy(o options, name, endpoint string, run protoRun, mtu int, dns []
 func mihomoPeer(run protoRun, ipv6 bool, host string, port int) ([]kv, error) {
 	if run.isMASQUE() {
 		if masqueAcct == nil {
-			return nil, fmt.Errorf("no MASQUE device in the account file")
+			return nil, errNoMasqueDevice
 		}
 		pub, err := pemBody(masqueAcct.PeerPublicKey)
 		if err != nil {
@@ -507,6 +528,8 @@ func mihomoPeer(run protoRun, ipv6 bool, host string, port int) ([]kv, error) {
 	}
 	return append(p, kv{"amnezia-wg-option", awg}), nil
 }
+
+var errNoMasqueDevice = errors.New("no MASQUE device in the account file")
 
 func pemBody(key string) (string, error) {
 	block, _ := pem.Decode([]byte(key))

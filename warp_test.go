@@ -680,8 +680,8 @@ func TestMihomoName(t *testing.T) {
 		{protoRun{kindMASQUE, protoMASQUE}, "MASQUE H3 WARP"},
 		{protoRun{kindMASQUEH2, protoMASQUEH2}, "MASQUE H2 WARP"},
 	} {
-		if got := mihomoName(tc.run); got != tc.want {
-			t.Errorf("mihomoName(%s) = %q, want %q", tc.run.name, got, tc.want)
+		if got := proxyName(tc.run); got != tc.want {
+			t.Errorf("proxyName(%s) = %q, want %q", tc.run.name, got, tc.want)
 		}
 	}
 }
