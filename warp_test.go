@@ -276,6 +276,9 @@ func TestLessByLossRTT(t *testing.T) {
 		{"equal loss falls back to ping", mk("a", 20, 0.1, true), mk("b", 90, 0.1, true), true},
 		{"unmeasured ranks by host ping", endpointResult{endpoint: "a", epPing: 20 * time.Millisecond}, endpointResult{endpoint: "b", epPing: 90 * time.Millisecond}, true},
 		{"tie broken by endpoint", mk("a", 20, 0, true), mk("b", 20, 0, true), true},
+		{"same shown tunnel ping falls back to host ping",
+			endpointResult{endpoint: "b", tunPing: 1700 * time.Microsecond, epPing: 800 * time.Microsecond, measured: true},
+			endpointResult{endpoint: "a", tunPing: 1200 * time.Microsecond, epPing: 4 * time.Millisecond, measured: true}, true},
 	}
 	for _, c := range cases {
 		if got := lessByLossRTT(c.a, c.b); got != c.want {

@@ -143,6 +143,13 @@ func bestNote(ping bool) string {
 	return "lowest ping to the endpoint"
 }
 
+func shownLatency(d time.Duration) time.Duration {
+	if d < time.Millisecond {
+		return d.Round(subMsPrecision)
+	}
+	return d.Truncate(time.Millisecond)
+}
+
 func latencyStr(d time.Duration) string {
 	if d <= 0 {
 		return "?"
@@ -260,6 +267,8 @@ var bestKeys = []string{bestKeyPing, bestKeySpeed}
 
 var bestBy = bestKeyPing
 
+const subMsPrecision = 10 * time.Microsecond
+
 // Loss before ping, mirroring CloudflareWarpSpeedTest. Unmeasured endpoints
 // carry loss 0, so without -tun-ping this degrades to ping-only ordering.
 func lessByLossRTT(a, b endpointResult) bool {
@@ -269,8 +278,11 @@ func lessByLossRTT(a, b endpointResult) bool {
 	if a.loss != b.loss {
 		return a.loss < b.loss
 	}
-	if a.sortPing() != b.sortPing() {
-		return lessDur(a.sortPing(), b.sortPing())
+	if pa, pb := shownLatency(a.sortPing()), shownLatency(b.sortPing()); pa != pb {
+		return lessDur(pa, pb)
+	}
+	if a.measured && b.measured && a.epPing != b.epPing {
+		return lessDur(a.epPing, b.epPing)
 	}
 	return a.endpoint < b.endpoint
 }
