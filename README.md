@@ -263,6 +263,7 @@ Torn-down endpoints never make it into the on-screen table, `-best` or `-conf`. 
 | ----------------------- | ----------------------------------------------------------------------------------------------- |
 | `-p, -proto`            | Protocol: `wg`, `awg`, `masque`, `masque-h2` (default `wg`)                                       |
 | `-P, -tun-ping`         | Measure latency and loss inside the tunnel, and weed out torn-down endpoints                      |
+| `-ping-target ADDR`     | Address or hostname the in-tunnel ping with `-P` measures to (default `1.1.1.1`)                  |
 | `-best`                 | Print one best `ip:port` instead of the tables                                                    |
 | `-conf FILE`            | Write a ready config for the best endpoint (`-conf -` prints it instead)                          |
 | `-node`, `-country`     | Keep only these nodes or countries, comma-separated                                               |
@@ -271,12 +272,13 @@ Torn-down endpoints never make it into the on-screen table, `-best` or `-conf`. 
 | `-f, -full`             | Try every address of every subnet. Slow but thorough                                              |
 | `-speed`                | Add the `Mbps` column - a download test. Noticeably slower                                        |
 | `-6, -ipv6`             | Scan IPv6 endpoints instead of IPv4                                                               |
-| `-o FILE`, `-no-report` | Where to write the report file, or skip it entirely                                               |
+| `-I, -interface NAME`   | Work through this network interface (Linux)                                                       |
+| `-o, -output FILE`, `-no-report` | Where to write the report file, or skip it entirely                                               |
 | `-emoji`                | Show country flags next to regions                                                                |
 | `-json`                 | Print scan results as JSON on stdout                                                              |
 | `-stream-json`          | Stream progress and results as newline-delimited JSON on stdout (for GUIs)                         |
 | `-t, -timeout N`        | Per-request timeout in seconds (default 2)                                                        |
-| `-jt N`                 | How many tunnels to bring up at once (default 10)                                                 |
+| `-jt, -tunnel-jobs N`   | How many tunnels to bring up at once (default 10)                                                 |
 
 The full flag list of any command is `warpscout <command> -h`, for example `.\warpscout.exe scan -h`.
 
@@ -311,3 +313,5 @@ The full flag list of any command is `warpscout <command> -h`, for example `.\wa
   &nbsp;&nbsp;&nbsp;
   <a href="https://nowpayments.io/donation/vernette"><img src="https://nowpayments.io/images/embeds/payments-button-white.svg" height="40" alt="NOWPayments"></a>
 </p>
+
+

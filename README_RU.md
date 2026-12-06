@@ -263,6 +263,7 @@ curl -fsSL https://raw.githubusercontent.com/vernette/warpscout/master/install.s
 | ----------------------- | --------------------------------------------------------------------------------------------- |
 | `-p, -proto`            | Протокол: `wg`, `awg`, `masque`, `masque-h2` (по умолчанию `wg`)                                |
 | `-P, -tun-ping`         | Измерить задержку и потери внутри туннеля, отсеять оборванные эндпоинты                         |
+| `-ping-target ADDR`     | До какого адреса или имени мерить пинг в туннеле с `-P` (по умолчанию `1.1.1.1`)                |
 | `-best`                 | Вместо таблиц напечатать один лучший адрес `ip:port`                                            |
 | `-conf FILE`            | Записать готовый конфиг для лучшего эндпоинта (`-conf -` печатает его в терминал)               |
 | `-node`, `-country`     | Оставить только эти ноды или страны, списком через запятую                                      |
@@ -271,12 +272,13 @@ curl -fsSL https://raw.githubusercontent.com/vernette/warpscout/master/install.s
 | `-f, -full`             | Пробовать все адреса каждой подсети. Долго, но тщательно                                        |
 | `-speed`                | Добавить колонку `Mbps` - замер скорости скачивания. Заметно дольше                             |
 | `-6, -ipv6`             | Сканировать IPv6-эндпоинты вместо IPv4                                                          |
-| `-o FILE`, `-no-report` | Куда писать файл отчёта или не писать вовсе                                                     |
+| `-I, -interface NAME`   | Работать через этот сетевой интерфейс (Linux)                                                   |
+| `-o, -output FILE`, `-no-report` | Куда писать файл отчёта или не писать вовсе                                                     |
 | `-emoji`                | Показывать флаги стран рядом с регионами                                                        |
 | `-json`                 | Вывести результаты сканирования в stdout в формате JSON                                       |
 | `-stream-json`          | Стримить прогресс и найденные эндпоинты в stdout построчно (NDJSON для GUI)                   |
 | `-t, -timeout N`        | Таймаут на запрос в секундах (по умолчанию 2)                                                   |
-| `-jt N`                 | Сколько туннелей поднимать одновременно (по умолчанию 10)                                       |
+| `-jt, -tunnel-jobs N`   | Сколько туннелей поднимать одновременно (по умолчанию 10)                                       |
 
 Полный список флагов любой команды - `warpscout <команда> -h`, например `.\warpscout.exe scan -h`.
 
@@ -311,3 +313,5 @@ curl -fsSL https://raw.githubusercontent.com/vernette/warpscout/master/install.s
   &nbsp;&nbsp;&nbsp;
   <a href="https://nowpayments.io/donation/vernette"><img src="https://nowpayments.io/images/embeds/payments-button-white.svg" height="40" alt="NOWPayments"></a>
 </p>
+
+
