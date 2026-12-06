@@ -147,7 +147,7 @@ This writes `warpscout-account.json` next to the binary. You do it once - withou
 - `-p awg` is AmneziaWG, obfuscated WireGuard. On filtering networks plain WireGuard (`-p wg`) usually gets through nowhere at all, so start with `awg` right away.
 - `-P` additionally measures latency and packet loss **inside** the tunnel. The scan takes longer, but endpoints that connect and then pass nothing are weeded out.
 
-A scan takes a couple of minutes. The result is a table sorted so that the best endpoint is on top.
+A scan takes a couple of minutes. The result is a table sorted so that the best endpoint is on top: with `-P` by lower loss first, then lower `TUNNEL PING`, and on an equal `TUNNEL PING` by lower `ENDPOINT PING`; without `-P` by `ENDPOINT PING`.
 
 ![WARPSCOUT scan with -tun-ping](.github/assets/warpscout-tun-ping.png)
 
