@@ -56,6 +56,6 @@ warpscout scan -p masque-h2 -conf usque.json
 # usque socks -c usque.json -P 1701 -s www.apple.com --http2
 ```
 
-`-conf-type mihomo` работает для обоих режимов: TCP-вариант - это тот же `type: masque` с `network: h2`.
+`-conf-type mihomo` работает для обоих режимов: TCP-вариант - это тот же `type: masque` с `network: h2`. `-conf-type xray` тоже, для Xray-core v26.10.21 и новее.
 
-`-table-off`, `-mtu` и `-dns`/`-no-dns` не имеют аналога в `config.json` usque и здесь игнорируются. Под `-conf-type mihomo` флаги DNS работают как обычно.
+`-table-off`, `-mtu` и `-dns`/`-no-dns` не имеют аналога в `config.json` usque и здесь игнорируются. Под `-conf-type mihomo` и `xray` флаги DNS работают как обычно.

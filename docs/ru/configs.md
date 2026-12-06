@@ -66,12 +66,23 @@ warpscout scan -p awg -conf warp.conf -dns 9.9.9.9,149.112.112.112
 | `native`      | По умолчанию: `.conf` для `wg`/`awg`, `config.json` для [usque](https://github.com/Diniboy1123/usque) под MASQUE |
 | `mihomo`      | Блок `proxies:` для [mihomo](https://github.com/MetaCubeX/mihomo), который умеет и AmneziaWG, и MASQUE   |
 | `mihomo-json` | Те же прокси JSON-массивом                                                                              |
+| `xray`        | JSON-массив outbound'ов для [Xray](https://github.com/XTLS/Xray-core) и [3x-ui](https://github.com/MHSanaei/3x-ui) |
+| `sing-box`    | JSON-массив endpoint'ов для [sing-box](https://github.com/SagerNet/sing-box), только `wg`                  |
 
 ```sh
 warpscout scan -p awg -conf warp.yaml -conf-type mihomo
 warpscout scan -p masque -conf warp.yaml -conf-type mihomo
 warpscout scan -p awg -conf - -conf-type mihomo-json | jq '.[0]'
 ```
+
+Под `xray` протокол `wg` работает в любом Xray, MASQUE требует Xray-core v26.10.21 и новее. В самом Xray AmneziaWG нет, поэтому `awg` и `awg31` выходят outbound'ом `amneziawg`, который понимает только 3x-ui: вставьте его в панели в разделе исходящих подключений, все поля уже заполнены как надо.
+
+```sh
+warpscout scan -p awg -conf - -conf-type xray
+warpscout scan -p masque -conf - -conf-type xray
+```
+
+`sing-box` пишет только `wg`: AmneziaWG в sing-box нет, а MASQUE появится, когда его клиент в sing-box выйдет из альфы. Резолверы sing-box берёт из своей секции `dns`, поэтому `-dns` с этим форматом не сочетается. В обоих форматах `MTU` пишется всегда, по умолчанию 1280.
 
 ## Свои адреса
 

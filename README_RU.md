@@ -179,7 +179,7 @@ curl -fsSL https://raw.githubusercontent.com/vernette/warpscout/master/install.s
 
 Файл `warp.conf` импортируется в клиент [AmneziaWG](https://amnezia.org/) (Windows, Android, Linux, macOS) как обычный конфиг. Если сканировали с `-p wg`, получится обычный конфиг WireGuard.
 
-Другие форматы (mihomo, usque), DNS, MTU и маршруты - в разделе [конфиги и фильтры](docs/ru/configs.md).
+Другие форматы (mihomo, Xray/3x-ui, sing-box, usque), DNS, MTU и маршруты - в разделе [конфиги и фильтры](docs/ru/configs.md).
 
 ## Как читать таблицу
 

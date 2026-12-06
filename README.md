@@ -179,7 +179,7 @@ Or the other way round - keep only the countries or nodes you want:
 
 Import `warp.conf` into the [AmneziaWG](https://amnezia.org/) client (Windows, Android, Linux, macOS) like any other config. If you scanned with `-p wg`, you get a plain WireGuard config.
 
-Other formats (mihomo, usque), DNS, MTU and routing are covered in [configs and filters](docs/en/configs.md).
+Other formats (mihomo, Xray/3x-ui, sing-box, usque), DNS, MTU and routing are covered in [configs and filters](docs/en/configs.md).
 
 ## Reading the table
 

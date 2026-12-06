@@ -57,6 +57,6 @@ If a normal scan on this network needs `-p awg`, so does a nested one. The only 
 warpscout scan -p awg -through 188.114.97.177:2408 -conf warp.yaml -conf-type mihomo
 ```
 
-Under `-conf-type mihomo` the result is self-contained: two proxies, the inner one carrying `dialer-proxy`, and mihomo builds the chain itself. A plain `.conf` cannot express a chain, so there you get two interfaces one after the other - split them into two files and wire them up in your client, as the header comment says.
+Under `-conf-type mihomo` the result is self-contained: two proxies, the inner one carrying `dialer-proxy`, and mihomo builds the chain itself. `xray` (`dialerProxy`) and `sing-box` (`detour`) work the same way; under `xray` the inner tunnel has to be `wg`, because 3x-ui runs `amneziawg` outside Xray. A plain `.conf` cannot express a chain, so there you get two interfaces one after the other - split them into two files and wire them up in your client, as the header comment says.
 
 To try a chain without wiring interfaces by hand, use [`socks`](socks.md) - it takes `-through` too.
