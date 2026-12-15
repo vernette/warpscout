@@ -98,9 +98,9 @@ uninstall() {
 }
 
 mips_arch() {
-  case "$(dd if=/bin/sh bs=1 skip=5 count=1 2>/dev/null | od -An -tu1 | tr -d ' ')" in
-  1) ARCH="mipsle" ;;
-  2) ARCH="mips" ;;
+  case "$(dd if=/bin/sh bs=1 skip=5 count=1 2>/dev/null)" in
+  "$(printf '\001')") ARCH="mipsle" ;;
+  "$(printf '\002')") ARCH="mips" ;;
   *) die "Cannot detect the byte order of this MIPS CPU." ;;
   esac
 }
