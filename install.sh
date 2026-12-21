@@ -173,7 +173,11 @@ download_and_install() {
   ASSET="${BIN_NAME}_${VERSION}_${OS}_${ARCH}.tar.gz"
   ASSET_URL="https://github.com/${REPO}/releases/download/v${VERSION}/${ASSET}"
 
-  TMP_DIR="$(mktemp -d)"
+  # Padavan busybox is built without mktemp.
+  TMP_DIR="$(mktemp -d 2>/dev/null)" || {
+    TMP_DIR="${TMPDIR:-/tmp}/${BIN_NAME}.$$"
+    mkdir -m 700 "$TMP_DIR" || die "Cannot create a temporary directory."
+  }
   trap cleanup EXIT INT TERM
 
   echo "Downloading ${ASSET_URL}"
